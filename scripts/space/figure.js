@@ -1,10 +1,10 @@
 import * as THREE from "three";
 
 /**
- * A person made of light points, standing at the centre of the room: the
- * owner's reference is a sparse cloud of glowing points with a soft halo
- * around the body (no Vitruvian lines). 1.80 m tall, arm span equal to
- * height.
+ * The Modulor made of light points, standing at the centre of the room: Le
+ * Corbusier's measure of man (1.83 m tall, navel at 1.13 m, raised hand at
+ * 2.26 m), modelled in the round in human-points.js, as a glowing cloud
+ * with a soft halo.
  *
  * It turns slowly, the points shy away from the pointer like dust, and they
  * part around the camera when it walks (or rushes) through the figure.
@@ -13,7 +13,7 @@ import * as THREE from "three";
  * cloud works: pass `{ points: Float32Array(xyz…), layers?: Float32Array }`
  * to `createFigure` (metres, feet at y = 0, facing +z).
  */
-import { humanPoints, NAVEL } from "./human-points.js";
+import { humanPoints, REACH } from "./human-points.js";
 
 // Per-point randomness for the shader (twinkle, size, dust); the body's
 // shape itself comes from human-points.js.
@@ -43,7 +43,7 @@ function shadowTexture() {
     2,
     size / 2,
     size / 2 + 6,
-    size * 0.16,
+    size * 0.2,
   );
   contact.addColorStop(0, "rgba(0,0,0,0.72)");
   contact.addColorStop(1, "rgba(0,0,0,0)");
@@ -52,8 +52,8 @@ function shadowTexture() {
   g.ellipse(
     size / 2,
     size / 2 + 6,
-    size * 0.16,
-    size * 0.09,
+    size * 0.2,
+    size * 0.1,
     0,
     0,
     Math.PI * 2,
@@ -216,10 +216,11 @@ export function createFigure(position, source = humanPoints()) {
   object.position.copy(position);
   object.frustumCulled = false;
   object.renderOrder = 4;
-  geo.computeBoundingSphere();
-  const bounds = new THREE.Sphere(
-    position.clone().add(new THREE.Vector3(0, NAVEL, 0)),
-    1.35,
+  // The space it sweeps as it turns, for the "is it on screen" test: tight,
+  // so nothing is drawn while the visitor has their back to it.
+  const bounds = new THREE.Box3(
+    position.clone().add(new THREE.Vector3(-0.34, 0, -0.34)),
+    position.clone().add(new THREE.Vector3(0.34, REACH, 0.34)),
   );
   // Pointer as a stirring stick: where it crosses the figure's axis.
   let time = 0,

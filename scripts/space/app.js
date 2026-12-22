@@ -391,7 +391,7 @@ function leaveForPlantimania() {
 /* ------------------------------------------------------------------ */
 /* Picking                                                              */
 /* ------------------------------------------------------------------ */
-/** Distance along `ray` to the person of light (a 26 cm cylinder), or null. */
+/** Distance along `ray` to the person of light (a 30 cm cylinder), or null. */
 function figureHit(ray) {
   const { origin: o, direction: d } = ray;
   const ox = o.x - FIGURE_AT.x,
@@ -399,13 +399,13 @@ function figureHit(ray) {
   const a = d.x * d.x + d.z * d.z;
   if (a < 1e-8) return null;
   const b = 2 * (ox * d.x + oz * d.z),
-    c = ox * ox + oz * oz - 0.26 * 0.26;
+    c = ox * ox + oz * oz - 0.3 * 0.3;
   const disc = b * b - 4 * a * c;
   if (disc < 0) return null;
   const t = (-b - Math.sqrt(disc)) / (2 * a);
   if (t < 0.3) return null; // not when walking through it
   const y = o.y + d.y * t;
-  return y > 0.05 && y < 1.86 ? t : null;
+  return y > 0.05 && y < 2.28 ? t : null;
 }
 function pick(clientX, clientY) {
   const bounds = canvas.getBoundingClientRect();
@@ -763,7 +763,7 @@ function renderFrame(time) {
         camera.matrixWorldInverse,
       ),
     );
-    if (animating && figureFrustum.intersectsSphere(figure.bounds))
+    if (animating && figureFrustum.intersectsBox(figure.bounds))
       drawerMoving = true;
   }
   // The bust rises out of its drawer, floats and hops while it is open.
@@ -1514,7 +1514,7 @@ let aboutTimer = 0;
     box.append(note);
   }
 })();
-const bust = () => new THREE.Vector3(FIGURE_AT.x, 1.56, FIGURE_AT.z);
+const bust = () => new THREE.Vector3(FIGURE_AT.x, 1.6, FIGURE_AT.z);
 function openAbout() {
   if (!ready || intro || failed || aboutOpen || (ivy && ivy.stage >= 2)) return;
   if (selected) setSelected(null);
