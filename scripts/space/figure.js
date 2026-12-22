@@ -193,19 +193,59 @@ export function createFigure(position, source, smoke) {
       uniform vec3 uCam;
       ${SMOKE}
       uniform float uPart;
-      varying float vAlpha, vGlow, vLayer;
+      varying float vAlpha, vGlow, vLayer, vAsh;
+      /* The gathering: the body comes back as it does after the Blip in the
+         Avengers films (the owner's reference). Not point by point: in flakes
+         of ash that tumble along a turning current of air and settle on the
+         body in patches, from the chest outwards; feet and raised hand, last. */
+      vec3 hash3(vec3 q) {
+        q = vec3(dot(q, vec3(127.1, 311.7, 74.7)), dot(q, vec3(269.5, 183.3, 246.1)), dot(q, vec3(113.5, 271.9, 124.6)));
+        return fract(sin(q) * 43758.5453);
+      }
+      vec3 eddy(vec3 q, float t) {
+        return vec3(
+          sin(q.y * 2.3 + t + 1.7 * sin(q.z * 1.9 - t * 0.6)),
+          sin(q.z * 2.1 - t * 0.8 + 1.5 * sin(q.x * 2.4 + t * 0.5)),
+          sin(q.x * 2.6 + t * 0.9 + 1.6 * sin(q.y * 1.7 - t * 0.7)));
+      }
+      // Moves p (figure space, then turned by facing) to where it is now.
+      float gather(inout vec3 p, mat2 facing, out float ash, out float landing) {
+        vec3 cell = floor(p * mix(26.0, 44.0, step(0.5, fract(aSeed * 91.7))));
+        vec3 h = hash3(cell + 0.5), centre = (cell + 0.5) / mix(26.0, 44.0, step(0.5, fract(aSeed * 91.7)));
+        vec3 far = (centre - vec3(-0.03, 1.32, 0.0)) * vec3(1.5, 1.0, 1.5);
+        float patches = 0.5 + 0.25 * (sin(centre.y * 17.0 + 2.0 * sin(centre.x * 13.0)) + sin(centre.x * 21.0 + centre.z * 19.0 + centre.y * 6.0));
+        float turn = clamp(length(far) / 1.36 * 0.74 + patches * 0.2 + h.x * 0.06, 0.0, 1.0);
+        turn = min(1.0, turn + step(0.965, h.y) * 0.18); // stragglers
+        float e = clamp((uAssemble - turn * 0.64) / 0.36, 0.0, 1.0);
+        float away = pow(1.0 - e, 1.9); // it slows down as it settles
+        // The flake tumbles; in the end it lies flat on the body.
+        vec3 bit = p - centre, axis = normalize(h - 0.5 + 1e-3);
+        float roll = away * (7.0 + 9.0 * h.z), cr = cos(roll), sr = sin(roll);
+        bit = bit * cr + cross(axis, bit) * sr + axis * dot(axis, bit) * (1.0 - cr);
+        centre.xz = facing * centre.xz;
+        bit.xz = facing * bit.xz;
+        // The current: from one side and low, around the body, in streams.
+        float whirl = away * (1.5 + 1.1 * h.z), cw = cos(whirl), sw = sin(whirl);
+        vec3 at = centre;
+        at.xz = mat2(cw, -sw, sw, cw) * (at.xz * (1.0 + away * 1.6));
+        at += away * (0.5 + 1.1 * h.y) * vec3(1.45, -0.18 + 0.5 * h.x, -0.35);
+        at += eddy(centre * 1.6 + away * 1.4, uTime * 1.1) * vec3(0.3, 0.24, 0.3) * away * (0.7 + 0.6 * h.z);
+        p = at + bit * (1.0 + away * 0.5);
+        p.y = max(p.y, 0.01);
+        float shown = smoothstep(0.0, 0.22, e);
+        ash = shown * (1.0 - smoothstep(0.72, 0.98, e));
+        landing = smoothstep(0.7, 0.92, e) * (1.0 - smoothstep(0.94, 1.0, e));
+        return shown;
+      }
       void main() {
         vec4 r = vec4(position, 1.0);
         vec3 p = mix((uBones[int(aBone.x + 0.5)] * r).xyz, (uBones[int(aBone.y + 0.5)] * r).xyz, aBone.z);
-        // Assemble from a drifting cloud of dust.
-        // Independent hashes: a real cloud, not points strung along a curve.
-        vec3 dir = normalize(fract(sin(vec3(aSeed * 127.1 + 3.1, aSeed * 311.7 + 7.3, aSeed * 74.7 + 1.9)) * 43758.5453) * 2.0 - 1.0 + 1e-4);
-        vec3 dust = dir * (1.2 + aSeed * 2.4) + vec3(0.0, 1.0, 0.0);
-        float k = clamp((uAssemble - aSeed * 0.55) / 0.45, 0.0, 1.0);
-        k = k * k * (3.0 - 2.0 * k);
-        p = mix(dust, p, k);
         float c = cos(uAngle), s = sin(uAngle);
-        p.xz = mat2(c, -s, s, c) * p.xz;
+        mat2 facing = mat2(c, -s, s, c);
+        float ash = 0.0, landing = 0.0, come = 1.0;
+        if (uAssemble < 1.0) {
+          come = gather(p, facing, ash, landing);
+        } else p.xz = facing * p.xz;
         vec3 w = (modelMatrix * vec4(p, 1.0)).xyz;
         // A living surface: a breath of motion per point.
         w += 0.0035 * vec3(sin(uTime * 1.7 + aSeed * 40.0), sin(uTime * 1.3 + aSeed * 71.0), cos(uTime * 1.5 + aSeed * 13.0));
@@ -220,9 +260,11 @@ export function createFigure(position, source, smoke) {
         float f = waft(gl_Position, aSeed, uReach * (1.0 - 0.8 * hot) * uScale / uTall / max(0.1, -mv.z));
         // Body sparks and a faint halo; in the dark the halo grows strong.
         float layer = aLayer < 0.5 ? 0.75 * (1.0 + 0.6 * uLuminous) : mix(0.045, 0.26, uLuminous);
-        // Dust only exists while it gathers: nothing floats before.
-        vAlpha = uOpacity * clamp(uAssemble * 3.0, 0.0, 1.0) * layer * mix(1.0, smoothstep(0.08, 0.4, dc), uPart) * (0.75 + 0.25 * sin(uTime * 2.0 + aSeed * 60.0));
-        vGlow = f * 0.35 + g + hot * 1.1;
+        // The ash only exists while it comes: nothing floats before.
+        vAlpha = uOpacity * (aLayer < 0.5 ? come : (1.0 - ash) * come * come) * layer * mix(1.0, smoothstep(0.08, 0.4, dc), uPart) * (0.75 + 0.25 * sin(uTime * 2.0 + aSeed * 60.0));
+        vGlow = f * 0.35 + g + hot * 1.1 + landing * 0.9 + ash * 0.35;
+        // Over the lit walls it comes as dark ash, and turns into light on landing.
+        vAsh = ash * (1.0 - uLuminous) * 0.85;
         vLayer = aLayer;
         float size = aLayer < 0.5 ? 0.0047 + aSeed * 0.0047 : (0.05 + aSeed * 0.07) * (1.0 + 0.55 * uLuminous);
         // Under a text, nothing.
@@ -230,12 +272,12 @@ export function createFigure(position, source, smoke) {
         vAlpha *= 1.0 - uClear.x * smoothstep(-0.12, 0.02, at.x);
         vAlpha *= 1.0 - uClear.y * smoothstep(0.12, -0.02, at.y);
         if (aLayer > 0.5) vAlpha *= 1.0 - 0.8 * uInk;
-        gl_PointSize = clamp(size * (1.0 + 0.3 * hot) * uFine * uScale / -mv.z, 1.0, aLayer < 0.5 ? 8.0 : 96.0);
+        gl_PointSize = clamp(size * (1.0 + 0.3 * hot + 0.35 * ash) * uFine * uScale / -mv.z, 1.0, aLayer < 0.5 ? 8.0 : 96.0);
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uLight;
       uniform float uInk;
-      varying float vAlpha, vGlow, vLayer;
+      varying float vAlpha, vGlow, vLayer, vAsh;
       void main() {
         float r = length(gl_PointCoord - 0.5) * 2.0;
         // Sparks: a bright core with a soft edge. Halo: a wide gaussian haze.
@@ -244,7 +286,7 @@ export function createFigure(position, source, smoke) {
           : exp(-r * r * 3.5) * (1.0 - r);
         a *= vAlpha * (1.0 + vGlow * 1.5);
         if (a < 0.004) discard;
-        gl_FragColor = mix(vec4(uLight * a * a, 0.0), vec4(vec3(0.16, 0.18, 0.2) * a, a), uInk);
+        gl_FragColor = mix(vec4(uLight * a * a, 0.0), vec4(vec3(0.16, 0.18, 0.2) * a, a), max(uInk, vAsh));
       }`,
   });
   const { texture: shade, extent } = shadowTexture();
@@ -391,7 +433,7 @@ export function createFigure(position, source, smoke) {
       shadow.rotation.y = uniforms.uAngle.value; // it turns with the figure
       shadow.material.opacity =
         opacity *
-        Math.min(1, Math.max(0, assemble * 1.4 - 0.4)) *
+        Math.min(1, Math.max(0, (assemble - 0.68) / 0.3)) * // with the feet
         (1 - luminous * 0.8);
       uniforms.uCam.value.copy(camera.position);
       // Seen up close («Sobre mí»), the bust stays whole.

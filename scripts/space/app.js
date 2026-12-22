@@ -608,6 +608,7 @@ function updateHotspots() {
 /* ------------------------------------------------------------------ */
 /* Entrance: space, identity, acceleration, brake, interaction.         */
 /* ------------------------------------------------------------------ */
+const GATHER = [1000, 5000]; // ms: the figure gathering
 const INTRO = { hold: 2300, rush: 1250, brake: 1100 };
 function startIntro() {
   const from = initialPose();
@@ -661,13 +662,14 @@ function updateIntro(time) {
   const total = intro.frozen ?? time - intro.start;
   const { from, creep, to } = intro;
   const { hold, rush, brake } = INTRO;
+  // The figure comes back out of ash (figure.js): it starts in the dark, as
+  // light, and is whole before the rush, with the room already lit.
+  intro.assemble = Math.min(1, Math.max(0, (total - GATHER[0]) / (GATHER[1] - GATHER[0])));
   // 00 · Construction: the archive builds itself from drawer 023.
   if (total < BUILD) {
     reveal?.update(total);
     camera.position.copy(from.position);
     camera.quaternion.copy(from.quaternion);
-    // The figure gathers while the room is still dark, then the lights come on.
-    intro.assemble = Math.min(1, Math.max(0, (total - 1200) / 1300));
     setWallTitle(0);
     return;
   }
@@ -675,7 +677,6 @@ function updateIntro(time) {
     reveal.finish();
     document.body.classList.add("intro-show-title");
   }
-  intro.assemble = 1;
   const t = total - BUILD;
   // 02 · Identity: EFEDEGAM appears on the archive, behind the figure; the
   // rush carries the camera through the figure towards it.
@@ -892,7 +893,8 @@ function renderFrame(time) {
     figureNear: figure
       ? Math.max(0, 1 - (camera.position.distanceTo(FIGURE_AT) - 0.6) / 5)
       : 0,
-    stir: smoke.stir,
+    // Its particles are heard as they come, too.
+    stir: Math.max(smoke.stir, intro ? 0.5 * Math.sin(Math.PI * (intro.assemble ?? 0)) : 0),
     servo: cameraWall?.state.speed ?? 0,
   });
   room.updateMatrixWorld(true);
