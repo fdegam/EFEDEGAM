@@ -68,9 +68,18 @@ En la esquina superior izquierda hay una tecla de teclado beige con «Ctrl», co
 
 Los 36 paneles del techo se apagan de forma descoordinada: cada uno recibe un retraso y un parpadeo propios, distintos en cada pulsación (`switchLights` / `updateLights` en `scripts/space/reveal.js`). La luz horneada de la sala sigue a los tubos que quedan encendidos hasta quedar en penumbra (3 %). A oscuras, la figura de puntos brilla con un halo fuerte e ilumina la moqueta a sus pies; la cabecera también se oscurece. Con movimiento reducido el cambio es instantáneo.
 
-### Sobre mí
+### El Modulor y los cuadros del Prado
 
-Pulsar sobre la **figura de luz** abre el «SOBRE MÍ» (`scripts/about.js`, texto editable; ahora provisional). La cámara se acerca a su **busto** (hombros y cabeza), que sigue girando, con el encuadre desplazado para que el busto quede a la izquierda y el texto a su derecha, alineado a la izquierda (en el móvil, el busto arriba y el texto debajo). Como en la referencia del propietario, una **línea fina** sale de un punto del hombro, sube en diagonal y llega al título; se dibuja al llegar la cámara, después el título se revela con un barrido y los párrafos aparecen en cascada. De cerca la figura no se aparta de la cámara. Se cierra con «×», Escape o pulsando fuera del texto, y la cámara vuelve a donde estaba. Para teclado y lector de pantalla hay un botón «Sobre mí» que aparece con el foco.
+Pulsar una parte de la **figura de luz** (cabeza, brazo, mano, torso, pierna o pie) la abre en **primer plano**: la sala retrocede, desenfocada y lavada en blanco (`scripts/space/stage.js`), y la nube de puntos se entrelaza con esa misma parte del cuerpo de un cuadro del Museo del Prado, elegido **al azar** y sin repetir el último. El cuadro no se deforma: es el Modulor quien cambia de postura (14 huesos movidos en la tarjeta gráfica, `figure.js`) hasta que sus articulaciones coinciden con las pintadas.
+
+- **Escaneo 3D** (`scripts/space/painting.js`): cada pieza es una nube de unos 170.000 puntos de color con relieve (95.000 en móvil). No hay silueta recortada: el centro es nítido y los bordes se deshacen en grumos y puntos sueltos. Gira un poco con el cursor.
+- **Cabeza**: sin «Sobre mí». La cámara mira al muro de cámaras de vigilancia; el rostro queda cortado por el borde inferior a la altura de la nariz, con los ojos escaneados con mucho más detalle. Encima, la **esfera de aplicaciones** (`scripts/space/apps-sphere.js`) gira alrededor de una bola de cristal líquido.
+- **Pulsar un icono de la esfera** abre la web de su aplicación en otra pestaña. La lista está en `scripts/apps.js`; sin `url`, solo muestra «próximamente».
+- **Las demás partes** llevan el «SOBRE MÍ» (`scripts/about.js`, texto editable; ahora provisional), unido al cuadro por una línea fina, y la cartela con título, autor y museo.
+- Se cierra con «×», Escape o pulsando fuera. Para teclado y lector de pantalla hay un botón por parte y un enlace por aplicación, que aparecen con el foco. Con movimiento reducido no hay viajes ni giros.
+- Nada de esto se descarga al inicio: los módulos llegan con la sala ya abierta, y cada cuadro, al pulsar.
+
+**Añadir un cuadro**: `tools/prepare_paintings.py` (lista `WORKS`: zona, contorno holgado, articulaciones y, en las cabezas, ojos y nariz) recorta la pieza, estima su relieve y escribe `scripts/paintings.js`. Los originales son fotografías de obras en dominio público de Wikimedia Commons; no se guardan en el repositorio, como tampoco el modelo de relieve (Depth Anything V2 Small, Apache 2.0).
 
 ### Muro de cámaras
 

@@ -142,6 +142,13 @@
         >
           SOBRE MÍ
         </button>
+        <div id="bodyParts" class="focus-menu" role="group" aria-label="Partes del Modulor" hidden>
+          <button type="button" data-part="cabeza" data-bone="head">Cabeza y aplicaciones</button>
+          <button type="button" data-part="brazo" data-bone="armR">Brazo</button>
+          <button type="button" data-part="mano" data-bone="handR">Mano</button>
+          <button type="button" data-part="pierna" data-bone="shinR">Pierna</button>
+          <button type="button" data-part="pie" data-bone="footR">Pie</button>
+        </div>
         <button id="skipIntro" class="skip-intro" type="button" hidden>
           Saltar entrada
         </button>
@@ -266,6 +273,15 @@
         </h2>
         <div id="aboutText" class="about-text"></div>
       </section>
+      <!-- Under the painting that a part of the Modulor interlaces with. -->
+      <nav id="appLinks" class="focus-menu" aria-label="Aplicaciones de la esfera" hidden></nav>
+    <section id="workPanel" class="work-panel" hidden aria-label="Cuadro">
+        <button id="closeWork" class="about-close" type="button" aria-label="Cerrar el cuadro y volver a la sala">×</button>
+        <p id="workTitle" class="work-title"></p>
+        <p id="workAuthor" class="work-author"></p>
+        <p class="work-museum">Museo Nacional del Prado</p>
+      </section>
+      <p id="appLabel" class="app-label" hidden aria-hidden="true"></p>
       <svg id="aboutLine" class="about-line" aria-hidden="true" hidden>
         <polyline points="0,0 0,0 0,0" />
         <rect x="-3" y="-3" width="6" height="6" />

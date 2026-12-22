@@ -115,8 +115,10 @@ export class RoomNavigation {
     this.lastPinch = 0;
     this.canvas.classList.remove("is-dragging");
   }
-  setEnabled(enabled) {
+  /** With `touch`, disabled only for moving: it still tells taps and hovers. */
+  setEnabled(enabled, { touch = false } = {}) {
     this.enabled = enabled;
+    this.touch = touch;
     if (!enabled) this.clearInput();
   }
   setDirection(direction, pressed) {
@@ -128,8 +130,8 @@ export class RoomNavigation {
     } else this.keys.delete(direction);
   }
   pointerDown(event) {
-    if (!this.enabled || event.button !== 0) return;
-    this.canvas.focus({ preventScroll: true });
+    if (!(this.enabled || this.touch) || event.button !== 0) return;
+    if (this.enabled) this.canvas.focus({ preventScroll: true });
     this.canvas.setPointerCapture(event.pointerId);
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pointers.size === 1) {
@@ -151,7 +153,13 @@ export class RoomNavigation {
     return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
   }
   pointerMove(event) {
-    if (!this.enabled) return;
+    if (!this.enabled) {
+      if (!this.touch) return;
+      const g = this.gesture;
+      if (g && Math.hypot(event.clientX - g.x, event.clientY - g.y) > 10) g.moved = true;
+      this.onHover(event.clientX, event.clientY);
+      return;
+    }
     if (!this.pointers.has(event.pointerId)) {
       this.onHover(event.clientX, event.clientY);
       return;

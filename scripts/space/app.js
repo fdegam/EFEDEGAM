@@ -21,13 +21,14 @@ import {
   sharedUniforms,
 } from "./reveal.js";
 import { createIvy, PLANTIMANIA_URL } from "./ivy.js";
-import { createFigure } from "./figure.js";
+import { createFigure, FRONT } from "./figure.js";
 import { addDrawerLabels } from "./labels.js";
 import { createCeilingGlow } from "./glow.js";
 import { createSound } from "./sound.js";
 import { createOrb } from "./orb.js";
 import { createCameraWall } from "./cameras.js";
 import { createBust } from "./bust.js";
+import { boneOnRay } from "./human-points.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -73,7 +74,9 @@ const raycaster = new THREE.Raycaster(),
 const hotspot = $("#projectHotspot");
 let folders = null; // kraft folders of drawer 023 (scripts/space/folders.js)
 let figure = null; // a person made of light points, at the centre (scripts/space/figure.js)
-let aboutOpen = false; // «Sobre mí»: zoomed to the bust of the person of light
+let aboutOpen = false; // seen up close: a part of the Modulor, with a painting
+let part = null; // what is on stage: { zone, work, painting, sphere, amount, reveal… }
+let stage = null; // the blurred, whitened room behind it (scripts/space/stage.js)
 let cameraWall = null;
 let bustObject = null; // the iridescent bust that rises out of drawer C11_F05 (scripts/space/bust.js)
 const BUST_DRAWER = "C11_F05"; // «El vacío» // security cameras on the entrance wall (scripts/space/cameras.js)
@@ -407,6 +410,13 @@ function figureHit(ray) {
   const y = o.y + d.y * t;
   return y > 0.05 && y < 2.28 ? t : null;
 }
+/** The bone of the figure under `ray`, undoing the figure's turn. */
+function boneUnder(ray) {
+  const undo = new THREE.Quaternion().setFromAxisAngle(camera.up, -figure.angle);
+  const o = ray.origin.clone().sub(FIGURE_AT).applyQuaternion(undo),
+    d = ray.direction.clone().applyQuaternion(undo);
+  return boneOnRay(o.toArray(), d.toArray());
+}
 function pick(clientX, clientY) {
   const bounds = canvas.getBoundingClientRect();
   pointer.set(
@@ -422,7 +432,8 @@ function pick(clientX, clientY) {
   });
   // The person of light opens «Sobre mí» (its points leave gaps: a cylinder).
   const tFigure = figure?.object.parent ? figureHit(raycaster.ray) : null;
-  if (tFigure !== null && (!hit || tFigure < hit.distance)) return { kind: "figure" };
+  if (tFigure !== null && (!hit || tFigure < hit.distance)) 
+    return { kind: "figure", bone: boneUnder(raycaster.ray) };
   if (!hit) return null;
   // A sticker or name card belongs to its drawer.
   for (let o = hit.object; o; o = o.parent)
@@ -449,8 +460,13 @@ function tap(clientX, clientY) {
   const hit = pick(clientX, clientY);
   // The cameras turn to the touched point for a moment.
   cameraWall?.setPointer(raycaster.ray, "touch");
-  if (aboutOpen) return closeAbout(); // a tap beside the text goes back
-  if (hit?.kind === "figure") return openAbout();
+  if (aboutOpen) {
+    const app = part?.sphere?.pick(raycaster, true);
+    if (app) return openApp(app, clientX, clientY);
+    if (part?.sphere?.holds(raycaster.ray)) return; // between two views
+    return closeAbout(); // a tap beside the text goes back
+  }
+  if (hit?.kind === "figure") return openPart(hit.bone?.zone ?? "cabeza", hit.bone?.name);
   if (hit?.kind === "folder") openProject(hit.index);
   else if (hit?.kind === "drawer") {
     const d = hit.drawer;
@@ -491,9 +507,11 @@ function hover(x, y) {
   cameraWall?.setPointer(raycaster.ray, "mouse");
   folders?.setHovered(hit?.kind === "folder" ? hit.index : -1);
   invalidate();
+  const app = part?.sphere?.pick(raycaster) ?? null;
+  showAppLabel(app, x, y);
   canvas.classList.toggle(
     "is-over-project",
-    !aboutOpen &&
+    Boolean(app?.url) || !aboutOpen &&
       (hit?.kind === "folder" || hit?.kind === "drawer" || hit?.kind === "figure"),
   );
 }
@@ -512,6 +530,7 @@ function placeTag(element, d, hidden) {
 }
 function updateHotspots() {
   const hide = Boolean(selected) || Boolean(intro) || aboutOpen;
+  if (bodyParts.hidden !== hide) bodyParts.hidden = hide;
   placeTag(hotspot, projectDrawer, hide);
   if (figure) {
     projected.set(FIGURE_AT.x, 1.6, FIGURE_AT.z).project(camera);
@@ -755,7 +774,12 @@ function renderFrame(time) {
           : Math.min(1, Math.max(0, (1 - state.power) / 0.97)),
       reduced: reduced.matches,
       part: aboutOpen ? 0 : 1,
+      // Over the white scene, light would not be seen: the points are ink.
+      ink: part ? part.amount * state.power : 0,
+      fine: part ? 1 - 0.55 * part.amount : 1,
+      clear: part && part.zone !== "cabeza" ? part.amount : 0,
     });
+    if (part && updatePart(dt, state.power)) drawerMoving = true;
     // It turns forever, but only costs frames while it is on screen.
     figureFrustum.setFromProjectionMatrix(
       figureMatrix.multiplyMatrices(
@@ -806,9 +830,10 @@ function renderFrame(time) {
   room.updateMatrixWorld(true);
   camera.updateMatrixWorld();
   updateHotspots();
-  renderer.render(scene, camera);
+  if (part?.amount > 0) stage.render(scene, camera, part.amount, revealState().power, part.zone === "cabeza" ? 0.25 : 1.3);
+  else renderer.render(scene, camera);
   ivy?.render(renderer, camera); // the pixelated ivy, as a mosaic on top
-  if (aboutOpen) placeAboutLine();
+  if (aboutOpen && part && part.zone !== "cabeza") placeAboutLine();
   if (moving || journey || drawerMoving || intro) invalidate();
 }
 function resize() {
@@ -1221,6 +1246,8 @@ async function start() {
         onGreen: leaveForPlantimania,
       });
     figure = createFigure(FIGURE_AT, (await figurePoints) ?? undefined);
+    figure.object.layers.set(FRONT); // sharp in front of the stage
+    camera.layers.enable(FRONT);
     scene.add(figure.object, figure.shadow, figure.pool);
     wallTitle = createWallTitle();
     scene.add(wallTitle);
@@ -1261,6 +1288,8 @@ async function start() {
           setSelectedDrawer(open);
           return true;
         },
+        /** Bring a part of the Modulor on stage, e.g. `part("mano", "handR")` (debug only). */
+        part: (zone, bone, work) => openPart(zone, bone, work),
         /** Make a tube fail now, e.g. `flicker([0])` (debug only). */
         flicker: (panels) => flickerTube(panels),
         /** Draw one complete frame now (debug only). */
@@ -1335,6 +1364,7 @@ async function loadAccessories() {
   cameraWall = wall || null;
   bustObject = bustReady || null;
   invalidate();
+  loadKit();
 }
 /** The loader steps aside: the room (or its construction) shows. */
 function openRoom() {
@@ -1495,7 +1525,9 @@ $("#closeDrawerPanel").addEventListener("click", () => backToExplore());
 /* ------------------------------------------------------------------ */
 const aboutPanel = $("#aboutPanel"),
   aboutLine = $("#aboutLine"),
-  aboutHotspot = $("#aboutHotspot");
+  aboutHotspot = $("#aboutHotspot"),
+  bodyParts = $("#bodyParts"),
+  appLinks = $("#appLinks");
 let aboutTimer = 0;
 (function fillAbout() {
   $(".about-title-text").textContent = about.title;
@@ -1514,61 +1546,229 @@ let aboutTimer = 0;
     box.append(note);
   }
 })();
-const bust = () => new THREE.Vector3(FIGURE_AT.x, 1.6, FIGURE_AT.z);
-function openAbout() {
+const workPanel = $("#workPanel"),
+  appLabel = $("#appLabel");
+const lastWork = {}; // the painting shown last for each part: not twice in a row
+/** What the close-ups need, asked for once the room is ready (or pressed). */
+let kit = null,
+  kitRequest = null;
+const loadKit = () =>
+  (kitRequest ??= Promise.all([
+    import("./stage.js"),
+    import("./painting.js"),
+    import("./apps-sphere.js"),
+    import("../paintings.js"),
+    import("../apps.js"),
+  ])
+    .then((modules) => (kit = Object.assign({}, ...modules)))
+    .catch(() => (kitRequest = null))); // pressing again asks again
+function chooseWork(zone) {
+  const works = kit.paintings.filter((w) => w.part === zone);
+  const fresh = works.filter((w) => w.id !== lastWork[zone]);
+  const from = fresh.length ? fresh : works;
+  return from[Math.floor(Math.random() * from.length)] ?? null;
+}
+const openAbout = () => openPart("torso", "torso");
+/**
+ * A part of the Modulor up close: the room steps back, the figure takes the
+ * posture of a painted body and interlaces with it. The head stands alone
+ * under the sphere of applications, with the wall of cameras behind (the
+ * owner's collage); any other part comes with «Sobre mí» at its side.
+ */
+function openPart(zone, boneName = null, workId = null) {
   if (!ready || intro || failed || aboutOpen || (ivy && ivy.stage >= 2)) return;
+  if (!kit) return void loadKit().then(() => kit && openPart(zone, boneName, workId));
+  const { apps, createAppsSphere, createPainting, createStage, poseFor } = kit;
+  const work = kit.paintings.find((w) => w.id === workId) ?? chooseWork(zone);
+  if (!work) return;
+  if (part) endPart();
+  lastWork[zone] = work.id;
   if (selected) setSelected(null);
   if (!returnPose) returnPose = pose();
   aboutOpen = true;
-  navigation.setEnabled(false);
-  // Seen from where the visitor stands, at shoulder height; the view is
-  // shifted so the bust sits on the left and the text has the right.
-  const centre = bust();
-  const dir = camera.position.clone().sub(centre);
-  dir.y = 0;
+  navigation.setEnabled(false, { touch: true });
+  stage ??= createStage(renderer);
+  const head = zone === "cabeza";
+  const limb = /[RL]$/.test(boneName ?? "") ? boneName.slice(-1) : head || zone === "torso" ? "" : "R";
+  const { pose: posture, back, scale, origin } = poseFor(work, limb);
+  // The head is seen from the archive, with the wall of cameras behind; any
+  // other part, from where the visitor stands.
+  const dir = head ? new THREE.Vector3(0, 0, -1) : camera.position.clone().sub(FIGURE_AT).setY(0);
   if (dir.lengthSq() < 1e-4) dir.set(0, 0, 1);
   dir.normalize();
+  const yaw = Math.atan2(dir.x, dir.z);
+  const root = new THREE.Group();
+  root.position.copy(FIGURE_AT);
+  root.rotation.y = yaw;
+  scene.add(root);
+  figure.pose(posture, yaw + (back ? Math.PI : 0));
   const phone = innerWidth <= 760 || innerHeight > innerWidth;
-  // Close enough for shoulders and head only, whatever the screen: from
-  // the real field of view (taller on phones, see resize()).
-  const vHalf = THREE.MathUtils.degToRad(camera.fov / 2);
-  const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
-  const distance = phone ? 0.36 / Math.tan(hHalf) : 0.4 / Math.tan(vHalf);
-  const position = centre.clone().addScaledVector(dir, distance);
-  position.y = 1.6;
-  const forward = dir.clone().negate();
-  const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
-  const look = centre.clone();
-  if (phone) look.y -= Math.tan(vHalf) * distance * 0.42; // bust in the upper part
-  else look.addScaledVector(right, 0.34);
-  const quaternion = new THREE.Quaternion().setFromRotationMatrix(
-    new THREE.Matrix4().lookAt(position, look, camera.up),
+  const vHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)),
+    hHalf = vHalf * camera.aspect;
+  // The picture's centre is placed at a point of the frame: [x, y], 0–1 from
+  // the centre to the edge.
+  const place = phone ? [0, 0.46] : [-0.48, 0.02];
+  const distance = head
+    ? phone ? 0.36 : 0.39
+    : THREE.MathUtils.clamp(
+        phone
+          ? Math.max(scale / 2 / (0.44 * vHalf), (scale * work.aspect) / 2 / (0.8 * hHalf))
+          : Math.max(scale / 2 / (0.72 * vHalf), (scale * work.aspect) / 2 / (0.42 * hHalf)),
+        0.34,
+        2.2,
+      );
+  const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  const position = FIGURE_AT.clone()
+    .addScaledVector(dir, distance + origin.z)
+    .addScaledVector(right, origin.x - place[0] * distance * hHalf);
+  position.y = origin.y - place[1] * distance * vHalf;
+  if (head) {
+    // The frame cuts the face just under the nose, with the eyes near the
+    // middle: the relief comes forward, so it is measured on the face.
+    const face = work.aspect * scale * 0.42;
+    const eyes = (work.eyes[0][0] + work.eyes[1][0]) / 2;
+    position
+      .copy(FIGURE_AT)
+      .addScaledVector(dir, distance + origin.z + face)
+      .addScaledVector(right, origin.x + (eyes - 0.5) * 0.45 * work.aspect * scale);
+    position.y = origin.y + (0.5 - work.nose[1]) * scale + distance * vHalf * 0.9;
+  }
+  const quaternion = new THREE.Quaternion().setFromAxisAngle(camera.up, yaw);
+  travelTo({ position, quaternion }, 1500);
+  const mine = (part = { zone, work, root, painting: null, sphere: null, amount: 0, reveal: 0, show: 0, age: 0, closing: false });
+  const texture = (url) => new THREE.TextureLoader().loadAsync(url).catch(() => null);
+  const image = async (url) => {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  };
+  Promise.all([image(work.src), image(work.relief)])
+    .then(([picture, relief]) => {
+      if (part !== mine || mine.closing) return;
+      mine.painting = createPainting(work, picture, relief, scale, phone ? 95000 : 170000);
+      mine.painting.group.position.copy(origin);
+      root.add(mine.painting.group);
+      invalidate();
+    })
+    .catch(() => {}); // without the picture, the figure alone
+  if (head)
+    texture(apps.atlas.src).then((atlas) => {
+      if (!atlas) return;
+      if (part !== mine || mine.closing) return atlas.dispose();
+      // Behind the head and above it, in the same column of the frame.
+      const depth = distance * 2.6,
+        at = phone ? 0.17 : 0.42;
+      const radius = Math.min(0.48, (hHalf / vHalf) * 0.78) * depth * vHalf;
+      const local = root.worldToLocal(position.clone());
+      mine.sphere = createAppsSphere(apps, atlas, stage, radius);
+      mine.sphere.group.position.set(
+        local.x,
+        local.y + at * depth * vHalf,
+        local.z - depth,
+      );
+      root.add(mine.sphere.group);
+      invalidate();
+    });
+  document.body.classList.add("part-open");
+  document.body.classList.toggle("head-open", head);
+  // The sphere, for the keyboard and screen readers.
+  appLinks.hidden = !head;
+  appLinks.replaceChildren(
+    ...apps.list.filter((app) => head && app.url).map((app) => {
+      const link = document.createElement("a");
+      Object.assign(link, { href: app.url, target: "_blank", rel: "noopener", textContent: `${app.name} ↗` });
+      return link;
+    }),
   );
-  travelTo({ position, quaternion }, 1300);
-  document.body.classList.add("about-open");
-  aboutPanel.hidden = false;
-  aboutLine.removeAttribute("hidden"); // an SVG element: no .hidden property
+  $("#workTitle").textContent = work.title;
+  $("#workAuthor").textContent = `${work.author}, ${work.year}`;
+  workPanel.hidden = false;
   clearTimeout(aboutTimer);
+  if (!head) {
+    document.body.classList.add("about-open");
+    aboutPanel.hidden = false;
+    aboutLine.removeAttribute("hidden"); // an SVG element: no .hidden property
+  }
   // The line draws itself once the camera has arrived, then the text.
   aboutTimer = setTimeout(() => {
+    workPanel.classList.add("is-open");
+    if (head) return;
     placeAboutLine();
     aboutLine.classList.add("is-open");
     aboutPanel.classList.add("is-open");
-  }, reduced.matches ? 0 : 1150);
+  }, reduced.matches ? 0 : 1350);
   sound.about?.(true);
-  $("#closeAbout").focus({ preventScroll: true });
-  announce(`${about.title}. ${about.paragraphs.join(" ")}`);
+  $(head ? "#closeWork" : "#closeAbout").focus({ preventScroll: true });
+  announce(
+    `${work.title}, de ${work.author}. Museo del Prado.` +
+      (head ? "" : ` ${about.title}. ${about.paragraphs.join(" ")}`),
+  );
   invalidate();
+}
+/** One step of what is on stage; true while it moves. */
+function updatePart(dt, power) {
+  const p = part;
+  p.age += dt;
+  const toward = (value, goal, seconds) =>
+    reduced.matches ? goal : value + THREE.MathUtils.clamp(goal - value, -dt / seconds, dt / seconds);
+  const open = !p.closing;
+  p.amount = toward(p.amount, open && p.age > 0.25 ? 1 : p.closing ? 0 : p.amount, 0.9);
+  if (p.painting) p.reveal = toward(p.reveal, open ? (p.age > 0.7 ? 1 : 0) : 0, open ? 1.9 : 0.8);
+  if (p.sphere) p.show = toward(p.show, open ? (p.age > 0.9 ? 1 : 0) : 0, open ? 1.3 : 0.6);
+  const { width, height } = renderer.domElement;
+  const pixels = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  p.painting?.update(reduced.matches ? 0 : dt, { reveal: p.reveal, power, pixels, look: pointer });
+  p.sphere?.update(dt, { show: p.show, power, reduced: reduced.matches, width, height });
+  if (p.closing && p.amount <= 0 && p.reveal <= 0 && p.show <= 0) {
+    endPart();
+    return true;
+  }
+  return !reduced.matches || p.closing;
+}
+function endPart() {
+  part?.painting?.dispose();
+  part?.sphere?.dispose();
+  part?.root.removeFromParent();
+  part = null;
+}
+function showAppLabel(app, x, y) {
+  appLabel.hidden = !app;
+  if (!app) return;
+  appLabel.textContent = app.url ? `${app.name} ↗` : `${app.name} · próximamente`;
+  appLabel.style.transform = `translate(${x + 14}px, ${y - 12}px)`;
+}
+/** Pressing a view of the sphere goes to the web of its application. */
+let appLabelTimer = 0;
+function openApp(app, x, y) {
+  if (app.url) {
+    const tab = window.open(app.url, "_blank");
+    if (tab) tab.opener = null;
+    else location.assign(app.url); // the browser allows no new tab: here
+    return;
+  }
+  announce(`${app.name}: próximamente.`);
+  showAppLabel(app, x, y);
+  clearTimeout(appLabelTimer);
+  appLabelTimer = setTimeout(() => showAppLabel(null), 2200);
 }
 function closeAbout({ restore = true } = {}) {
   if (!aboutOpen) return;
   aboutOpen = false;
+  if (part) {
+    part.closing = true;
+    part.sphere?.leave();
+  }
+  figure.pose();
+  showAppLabel(null);
   aboutPanel.classList.remove("is-open");
   aboutLine.classList.remove("is-open");
-  document.body.classList.remove("about-open");
+  workPanel.classList.remove("is-open");
+  document.body.classList.remove("about-open", "part-open", "head-open");
   clearTimeout(aboutTimer);
   aboutTimer = setTimeout(() => {
     aboutPanel.hidden = true;
+    workPanel.hidden = true;
     aboutLine.setAttribute("hidden", "");
   }, reduced.matches ? 0 : 450);
   navigation.setEnabled(true);
@@ -1584,19 +1784,18 @@ function placeAboutLine() {
   const w = innerWidth,
     h = innerHeight;
   aboutLine.setAttribute("viewBox", `0 0 ${w} ${h}`);
-  // A point on the shoulder facing the text (on the axis side, so it does
-  // not dance as the bust turns).
-  const forward = new THREE.Vector3();
-  camera.getWorldDirection(forward);
-  const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
-  const p = bust().add(new THREE.Vector3(0, -0.06, 0)).addScaledVector(right, 0.12).project(camera);
+  // A point of the painted body, towards the text.
+  const p = new THREE.Vector3(...(part.work.anchor ?? [0.3, 0.1])).multiply(
+    new THREE.Vector3(part.painting?.width ?? 0.2, part.painting?.height ?? 0.2, 0),
+  );
+  (part.painting?.group ?? part.root).localToWorld(p).project(camera);
   const ax = (p.x * 0.5 + 0.5) * w,
     ay = (-p.y * 0.5 + 0.5) * h;
   const title = $(".about-title-text").getBoundingClientRect();
   const phone = w <= 760 || h > w;
   const ex = title.left - (phone ? 0 : 14),
     ey = phone ? title.top - 12 : title.top + title.height * 0.55;
-  const elbowX = phone ? ex + 28 : ex - 46,
+  const elbowX = phone ? ex + 28 : Math.max(ex - 46, Math.min(ax + 24, ex - 12)),
     elbowY = ey;
   const pts = [[ax, ay], [elbowX, elbowY], [ex, ey]];
   const len = Math.hypot(elbowX - ax, elbowY - ay) + Math.hypot(ex - elbowX, ey - elbowY);
@@ -1606,8 +1805,13 @@ function placeAboutLine() {
   aboutLine.querySelector("rect").setAttribute("transform", `translate(${ax.toFixed(1)},${ay.toFixed(1)})`);
 }
 $("#closeAbout").addEventListener("click", () => closeAbout());
+$("#closeWork").addEventListener("click", () => closeAbout());
 aboutHotspot.addEventListener("click", openAbout);
-addEventListener("resize", () => aboutOpen && placeAboutLine());
+bodyParts.addEventListener("click", ({ target }) => {
+  const { part: zone, bone } = target.closest("button")?.dataset ?? {};
+  if (zone) openPart(zone, bone);
+});
+addEventListener("resize", () => aboutOpen && part && part.zone !== "cabeza" && placeAboutLine());
 $("#toggleDrawer").addEventListener("click", () =>
   setSelectedDrawer(!isOpen(selected)),
 );
@@ -1845,11 +2049,24 @@ export function getRoomState() {
     building: Boolean(reveal && !reveal.finished),
     cameras: cameraWall?.state ?? null,
     bust: bustObject ? { height: bustObject.height } : null,
-    about: aboutOpen,
+    about: aboutOpen && part?.zone !== "cabeza",
+    part: part
+      ? {
+          zone: part.zone,
+          work: part.work.id,
+          painted: Boolean(part.painting),
+          sphere: Boolean(part.sphere),
+          amount: part.amount,
+          reveal: part.reveal,
+          closing: part.closing,
+        }
+      : null,
     figure: figure
       ? {
           points: figure.object.geometry.attributes.position.count,
           inScene: Boolean(figure.object.parent),
+          position: FIGURE_AT.toArray(),
+          angle: figure.angle,
         }
       : null,
     wallTitle: wallTitle
@@ -1863,6 +2080,7 @@ export function getRoomState() {
       ? {
           position: camera.position.toArray(),
           quaternion: camera.quaternion.toArray(),
+          fov: camera.fov,
         }
       : null,
     drawerZ: projectDrawer?.node.position.z,

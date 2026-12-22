@@ -4,5 +4,5 @@
  */
 import { humanPoints } from "./human-points.js";
 
-const { points, layers } = humanPoints();
-postMessage({ points, layers }, [points.buffer, layers.buffer]);
+const { points, layers, bones } = humanPoints();
+postMessage({ points, layers, bones }, [points.buffer, layers.buffer, bones.buffer]);

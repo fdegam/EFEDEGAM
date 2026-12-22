@@ -39,6 +39,11 @@ Si el dispositivo no puede mostrar WebGL, las mismas fichas se pueden consultar 
 | `scripts/space/sound.js`            | Sonido sintetizado: fluorescentes, cajones, hiedra, figura  |
 | `scripts/space/orb.js`              | Esfera de partículas de la entrada (mantener pulsado)       |
 | `scripts/projects.js`               | Fuente editable de las fichas de ejemplo                    |
+| `scripts/space/stage.js`            | Fondo desenfocado de los primeros planos                    |
+| `scripts/space/painting.js`         | Cuadros como escaneos 3D y postura del Modulor              |
+| `scripts/space/apps-sphere.js`      | Esfera de aplicaciones y bola de cristal líquido            |
+| `scripts/paintings.js`              | Cuadros (lo escribe `tools/prepare_paintings.py`)           |
+| `scripts/apps.js`                   | Aplicaciones de la esfera: nombre, enlace y vistas          |
 | `scripts/about.js`                  | Texto editable del «Sobre mí» (figura de luz)               |
 | `scripts/space/cameras.js`          | Muro de cámaras de seguridad que siguen al visitante        |
 | `scripts/drawers.js`                | Los seis cajones con nombre y su posición                   |

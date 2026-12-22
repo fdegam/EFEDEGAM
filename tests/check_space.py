@@ -316,10 +316,81 @@ class SpaceChecks(unittest.TestCase):
         self.wait_state('s.about')
         expect(self.page.locator('#aboutPanel')).to_be_visible()
         expect(self.page.locator('#aboutTitle')).to_contain_text('Sobre mí')
-        self.wait_state('Math.abs(s.camera.position[1] - 1.6) < 0.01')
+        self.wait_state("s.part?.zone === 'torso' && s.part.painted")
         self.page.keyboard.press('Escape')
-        self.wait_state('!s.about')
+        self.wait_state('!s.about && !s.part')
         expect(self.page.locator('#aboutPanel')).to_be_hidden()
+
+    def press_bone(self, name):
+        """Presses the Modulor on the middle of a bone, as a visitor would."""
+        at = self.page.evaluate('''async (name) => {
+          const [THREE, app, body] = await Promise.all([import('three'),
+            import('./scripts/space/app.js'), import('./scripts/space/human-points.js')]);
+          const s = app.getRoomState(), b = body.BONES.find((b) => b.name === name);
+          const camera = new THREE.PerspectiveCamera(s.camera.fov, innerWidth / innerHeight, 0.01, 50);
+          camera.position.fromArray(s.camera.position);
+          camera.quaternion.fromArray(s.camera.quaternion);
+          camera.updateMatrixWorld();
+          const p = new THREE.Vector3(...b.pivot).lerp(new THREE.Vector3(...b.tip), 0.5)
+            .applyAxisAngle(new THREE.Vector3(0, 1, 0), s.figure.angle)
+            .add(new THREE.Vector3(...s.figure.position)).project(camera);
+          return [(p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight];
+        }''', name)
+        self.page.mouse.click(*at)
+
+    def test_each_part_of_the_modulor_opens_a_painting(self):
+        paintings = []
+        self.page.on('request', lambda r: paintings.append(r.url) if '/assets/paintings/' in r.url or '/assets/apps/' in r.url else None)
+        self.load('?sinparpadeo')
+        self.wait_state('s.cameras')
+        self.assertEqual(paintings, [], 'No painting is downloaded before pressing')
+        home = self.state()['camera']['position'][2]
+        for bone, zone in [('head', 'cabeza'), ('armR', 'brazo'), ('torso', 'torso'), ('thighL', 'pierna')]:
+            with self.subTest(zone):
+                self.press_bone(bone)
+                self.wait_state(f"s.part?.zone === '{zone}' && s.part.painted")
+                # The head stands alone under the sphere; the rest, with «Sobre mí».
+                self.assertEqual(self.state()['about'], zone != 'cabeza')
+                expect(self.page.locator('#aboutPanel')).to_be_visible(visible=zone != 'cabeza')
+                expect(self.page.locator('#workTitle')).not_to_be_empty()
+                self.page.keyboard.press('Escape')
+                self.wait_state(f'!s.part && Math.abs(s.camera.position[2] - {home}) < 0.01')
+        self.assertTrue(paintings)
+
+    def test_parts_from_the_keyboard_never_repeat_the_painting(self):
+        self.load('?sinparpadeo')
+        for zone in ['mano', 'brazo']:
+            seen = []
+            for _ in range(3):
+                self.page.locator(f'#bodyParts [data-part={zone}]').focus()
+                self.page.keyboard.press('Enter')
+                self.wait_state(f"s.part?.zone === '{zone}' && s.part.painted")
+                seen.append(self.state()['part']['work'])
+                self.page.keyboard.press('Escape')
+                self.wait_state('!s.part')
+            for before, after in zip(seen, seen[1:]):
+                self.assertNotEqual(before, after)
+
+    def test_pressing_the_sphere_goes_to_the_application(self):
+        self.context.route(re.compile('^https://fdegam'), lambda r: r.fulfill(body='ok'))
+        self.load('?sinparpadeo')
+        self.page.locator('#bodyParts [data-part=cabeza]').focus()
+        self.page.keyboard.press('Enter')
+        self.wait_state('s.part?.sphere && s.part.painted')
+        links = self.page.locator('#appLinks a').evaluate_all('(l) => l.map((a) => a.href)')
+        self.assertEqual(len(links), 3)
+        opened = []
+        self.context.on('page', lambda p: opened.append(p))
+        for x, y in [(480, 150), (440, 120), (520, 180), (450, 200), (530, 110), (480, 90)]:
+            self.page.mouse.click(x, y)
+            self.page.wait_for_timeout(700)
+            self.assertIsNotNone(self.state()['part'], 'Pressing the sphere never closes the scene')
+        self.assertTrue(opened, 'A view opens its application')
+        for page in opened:
+            page.wait_for_load_state()
+            self.assertIn(page.url, links)
+        self.page.mouse.click(930, 300)  # beside it: back to the room
+        self.wait_state('!s.part')
 
     def test_sound_key_mutes_and_remembers(self):
         self.load()

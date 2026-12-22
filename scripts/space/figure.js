@@ -13,7 +13,7 @@ import * as THREE from "three";
  * cloud works: pass `{ points: Float32Array(xyz…), layers?: Float32Array }`
  * to `createFigure` (metres, feet at y = 0, facing +z).
  */
-import { humanPoints, REACH } from "./human-points.js";
+import { BONES, humanPoints, REACH } from "./human-points.js";
 
 // Per-point randomness for the shader (twinkle, size, dust); the body's
 // shape itself comes from human-points.js.
@@ -23,6 +23,8 @@ const rand = (() => {
 })();
 
 const LIGHT = new THREE.Color("#eef9f3");
+/** Layer of what is drawn sharp in front of the stage (stage.js). */
+export const FRONT = 1;
 
 /**
  * The room has no real-time lamps (its light is baked), so the figure's
@@ -63,12 +65,72 @@ function shadowTexture() {
   return { texture: t, extent };
 }
 
+/* ------------------------------------------------------------------ */
+/* Posture: the skeleton of human-points.js, moved on the GPU.          */
+/* ------------------------------------------------------------------ */
+const rest = BONES.map((b) => {
+  const pivot = new THREE.Vector3(...b.pivot),
+    axis = new THREE.Vector3(...b.tip).sub(pivot);
+  return { pivot, length: axis.length(), axis: axis.normalize() };
+});
+/**
+ * Bone matrices for a posture. `pose` maps a bone's name to { dir, stretch }:
+ * where it points (figure space) and how much longer it is; a bone that is
+ * not named follows its parent. Returns { turns, stretches }.
+ */
+function solve(pose) {
+  const turns = [],
+    stretches = [];
+  BONES.forEach((b, i) => {
+    const wanted = pose?.[b.name];
+    turns[i] = wanted
+      ? new THREE.Quaternion().setFromUnitVectors(rest[i].axis, wanted.dir.clone().normalize())
+      : b.parent >= 0
+        ? turns[b.parent].clone()
+        : new THREE.Quaternion();
+    stretches[i] = wanted?.stretch ?? 1;
+  });
+  return { turns, stretches };
+}
+const scaling = new THREE.Matrix4(),
+  moving = new THREE.Matrix4();
+/** Writes the matrices of a posture; joints stay joined. */
+function skeleton({ turns, stretches }, out) {
+  BONES.forEach((b, i) => {
+    const { pivot, axis: a } = rest[i];
+    const at = b.parent < 0 ? pivot.clone() : pivot.clone().applyMatrix4(out[b.parent]);
+    const s = stretches[i] - 1; // lengthened only along the bone
+    scaling.set(
+      1 + s * a.x * a.x, s * a.x * a.y, s * a.x * a.z, 0,
+      s * a.y * a.x, 1 + s * a.y * a.y, s * a.y * a.z, 0,
+      s * a.z * a.x, s * a.z * a.y, 1 + s * a.z * a.z, 0,
+      0, 0, 0, 1,
+    );
+    out[i]
+      .compose(at, turns[i], new THREE.Vector3(1, 1, 1))
+      .multiply(scaling)
+      .multiply(moving.makeTranslation(-pivot.x, -pivot.y, -pivot.z));
+  });
+  return out;
+}
+const matrices = () => BONES.map(() => new THREE.Matrix4());
+/** Where a bone starts and ends in a posture, in figure space. */
+export function boneAt(name, pose) {
+  const i = BONES.findIndex((b) => b.name === name);
+  const m = skeleton(solve(pose), matrices())[i];
+  return {
+    pivot: new THREE.Vector3(...BONES[i].pivot).applyMatrix4(m),
+    tip: new THREE.Vector3(...BONES[i].tip).applyMatrix4(m),
+  };
+}
+export const boneLength = (name) => rest[BONES.findIndex((b) => b.name === name)].length;
+
 /**
  * Builds the figure at `position`. Returns { object, update(dt, state) }.
  * state: { assemble 0–1, luminous 0–1, opacity 0–1, ray: Ray|null, camera, reduced }.
  */
 export function createFigure(position, source = humanPoints()) {
-  const { points, layers } = source;
+  const { points, layers, bones } = source;
   const n = points.length / 3;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(points, 3));
@@ -79,7 +141,17 @@ export function createFigure(position, source = humanPoints()) {
     "aLayer",
     new THREE.BufferAttribute(layers ?? new Float32Array(n), 1),
   );
+  geo.setAttribute("aBone", new THREE.BufferAttribute(bones ?? new Float32Array(n * 3), 3));
+  let posture = solve(null),
+    from = posture,
+    goal = posture,
+    postureAt = 1,
+    facing = null; // the angle it turns to and keeps, or null: it goes on turning
   const uniforms = {
+    uBones: { value: skeleton(posture, matrices()) },
+    uInk: { value: 0 }, // 0: light added to the room; 1: ink over a white scene
+    uClear: { value: new THREE.Vector2() }, // 1: no points on the right half (x) or the lower half (y)
+    uFine: { value: 1 }, // size of the sparks, smaller when seen up close
     uTime: { value: 0 },
     uAngle: { value: 0 },
     uAssemble: { value: 1 },
@@ -97,15 +169,24 @@ export function createFigure(position, source = humanPoints()) {
     uniforms,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending, // light adds to the room: it glows
+    // Light adds to the room (it glows); over a white scene it would not be
+    // seen, so there it is drawn as ink. Both, premultiplied: see uInk.
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
     vertexShader: /* glsl */ `
       attribute float aSeed, aLayer;
+      attribute vec3 aBone;
+      uniform mat4 uBones[${BONES.length}];
+      uniform float uFine, uInk;
+      uniform vec2 uClear;
       uniform float uTime, uAngle, uAssemble, uOpacity, uStir, uScale, uLuminous;
       uniform vec3 uFlowPos, uFlow, uCam;
       uniform float uPart;
       varying float vAlpha, vGlow, vLayer;
       void main() {
-        vec3 p = position;
+        vec4 r = vec4(position, 1.0);
+        vec3 p = mix((uBones[int(aBone.x + 0.5)] * r).xyz, (uBones[int(aBone.y + 0.5)] * r).xyz, aBone.z);
         // Assemble from a drifting cloud of dust.
         // Independent hashes: a real cloud, not points strung along a curve.
         vec3 dir = normalize(fract(sin(vec3(aSeed * 127.1 + 3.1, aSeed * 311.7 + 7.3, aSeed * 74.7 + 1.9)) * 43758.5453) * 2.0 - 1.0 + 1e-4);
@@ -142,14 +223,20 @@ export function createFigure(position, source = humanPoints()) {
         // Body sparks and a faint halo; in the dark the halo grows strong.
         float layer = aLayer < 0.5 ? 0.75 * (1.0 + 0.6 * uLuminous) : mix(0.045, 0.26, uLuminous);
         // Dust only exists while it gathers: nothing floats before.
-        vAlpha = uOpacity * clamp(uAssemble * 3.0, 0.0, 1.0) * layer * smoothstep(0.08, 0.4, dc) * (0.75 + 0.25 * sin(uTime * 2.0 + aSeed * 60.0));
+        vAlpha = uOpacity * clamp(uAssemble * 3.0, 0.0, 1.0) * layer * mix(1.0, smoothstep(0.08, 0.4, dc), uPart) * (0.75 + 0.25 * sin(uTime * 2.0 + aSeed * 60.0));
         vGlow = f + g;
         vLayer = aLayer;
         float size = aLayer < 0.5 ? 0.0047 + aSeed * 0.0047 : (0.05 + aSeed * 0.07) * (1.0 + 0.55 * uLuminous);
-        gl_PointSize = clamp(size * uScale / -mv.z, 1.0, aLayer < 0.5 ? 8.0 : 96.0);
+        // Under a text, nothing.
+        vec2 at = gl_Position.xy / gl_Position.w;
+        vAlpha *= 1.0 - uClear.x * smoothstep(-0.12, 0.02, at.x);
+        vAlpha *= 1.0 - uClear.y * smoothstep(0.12, -0.02, at.y);
+        if (aLayer > 0.5) vAlpha *= 1.0 - 0.8 * uInk;
+        gl_PointSize = clamp(size * uFine * uScale / -mv.z, 1.0, aLayer < 0.5 ? 8.0 : 96.0);
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uLight;
+      uniform float uInk;
       varying float vAlpha, vGlow, vLayer;
       void main() {
         float r = length(gl_PointCoord - 0.5) * 2.0;
@@ -159,7 +246,7 @@ export function createFigure(position, source = humanPoints()) {
           : exp(-r * r * 3.5) * (1.0 - r);
         a *= vAlpha * (1.0 + vGlow * 1.5);
         if (a < 0.004) discard;
-        gl_FragColor = vec4(uLight * a, a);
+        gl_FragColor = mix(vec4(uLight * a * a, 0.0), vec4(vec3(0.16, 0.18, 0.2) * a, a), uInk);
       }`,
   });
   const { texture: shade, extent } = shadowTexture();
@@ -252,6 +339,23 @@ export function createFigure(position, source = humanPoints()) {
         dxz > 1e-6 ? ((axis.x - o.x) * d.x + (axis.z - o.z) * d.z) / dxz : 0;
       pointerAt = o.clone().addScaledVector(d, Math.max(0, t));
     },
+    get angle() {
+      return uniforms.uAngle.value;
+    },
+    /** True while it changes posture. */
+    get posing() {
+      return postureAt < 1;
+    },
+    /**
+     * Takes a posture (see `solve`) and turns to `angle`, where it stays.
+     * With no arguments, back to the Modulor's own, turning again.
+     */
+    pose(next = null, angle = null) {
+      from = posture;
+      goal = solve(next);
+      postureAt = 0;
+      facing = angle;
+    },
     /** Advances the figure; returns true while it needs more frames. */
     update(
       dt,
@@ -263,6 +367,9 @@ export function createFigure(position, source = humanPoints()) {
         opacity = 1,
         reduced = false,
         part = 1,
+        ink = 0,
+        fine = 1,
+        clear = 0,
       },
     ) {
       time += dt;
@@ -285,7 +392,25 @@ export function createFigure(position, source = humanPoints()) {
         Math.min(1, velocity.length() * 0.9),
       );
       uniforms.uTime.value = reduced ? 0 : time;
-      if (!reduced) uniforms.uAngle.value += dt * 0.22; // a full turn in ~29 s
+      if (facing !== null) {
+        // The short way round, slowing down as it arrives.
+        const turn = Math.PI * 2;
+        const left = ((((facing - uniforms.uAngle.value) % turn) + turn * 1.5) % turn) - Math.PI;
+        uniforms.uAngle.value += left * (reduced ? 1 : 1 - Math.exp(-dt * 3.4));
+      } else if (!reduced) uniforms.uAngle.value += dt * 0.22; // a full turn in ~29 s
+      if (postureAt < 1) {
+        postureAt = reduced ? 1 : Math.min(1, postureAt + dt / 1.5);
+        const k = postureAt * postureAt * (3 - 2 * postureAt);
+        posture = {
+          turns: goal.turns.map((q, i) => from.turns[i].clone().slerp(q, k)),
+          stretches: goal.stretches.map((v, i) => from.stretches[i] + (v - from.stretches[i]) * k),
+        };
+        skeleton(posture, uniforms.uBones.value);
+      }
+      uniforms.uInk.value = ink;
+      const upright = camera.aspect < 1;
+      uniforms.uClear.value.set(upright ? 0 : clear, upright ? clear : 0);
+      uniforms.uFine.value = fine;
       uniforms.uAssemble.value = assemble;
       uniforms.uLuminous.value = luminous;
       pool.material.opacity = 0.22 * luminous * Math.min(1, assemble);
