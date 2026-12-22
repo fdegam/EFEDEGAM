@@ -196,7 +196,7 @@ export function createFigure(position, source, smoke) {
       varying float vAlpha, vGlow, vLayer, vAsh;
       /* The gathering: the body comes back as it does after the Blip in the
          Avengers films (the owner's reference). Not point by point: in flakes
-         of ash that tumble along a turning current of air and settle on the
+         of ash that tumble along turning currents of air, from everywhere, and settle on the
          body in patches, from the chest outwards; feet and raised hand, last. */
       vec3 hash3(vec3 q) {
         q = vec3(dot(q, vec3(127.1, 311.7, 74.7)), dot(q, vec3(269.5, 183.3, 246.1)), dot(q, vec3(113.5, 271.9, 124.6)));
@@ -224,12 +224,17 @@ export function createFigure(position, source, smoke) {
         bit = bit * cr + cross(axis, bit) * sr + axis * dot(axis, bit) * (1.0 - cr);
         centre.xz = facing * centre.xz;
         bit.xz = facing * bit.xz;
-        // The current: from one side and low, around the body, in streams.
+        // The currents: eleven, evenly around, above and below. Every flake
+        // takes one, so that at any moment they come from the whole room.
+        vec3 s1 = hash3(cell + 7.5);
+        float way = floor(s1.x * 11.0);
+        float round = 6.2832 * (way / 11.0 + 0.07 * (s1.y - 0.5)), rise = 0.85 * sin(way * 2.4) + 0.15 + 0.3 * (s1.z - 0.5);
+        vec3 from = vec3(cos(round), rise, sin(round) * 0.8);
         float whirl = away * (1.5 + 1.1 * h.z), cw = cos(whirl), sw = sin(whirl);
         vec3 at = centre;
         at.xz = mat2(cw, -sw, sw, cw) * (at.xz * (1.0 + away * 1.6));
-        at += away * (0.5 + 1.1 * h.y) * vec3(1.45, -0.18 + 0.5 * h.x, -0.35);
-        at += eddy(centre * 1.6 + away * 1.4, uTime * 1.1) * vec3(0.3, 0.24, 0.3) * away * (0.7 + 0.6 * h.z);
+        at += away * (0.6 + 1.2 * h.y) * 1.35 * from;
+        at += eddy(centre * 1.6 + from * 1.7 + away * 1.4, uTime * 1.1) * vec3(0.3, 0.24, 0.3) * away * (0.7 + 0.6 * h.z);
         p = at + bit * (1.0 + away * 0.5);
         p.y = max(p.y, 0.01);
         float shown = smoothstep(0.0, 0.22, e);
