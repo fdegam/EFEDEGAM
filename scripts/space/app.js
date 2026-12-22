@@ -1142,7 +1142,7 @@ async function start() {
     camera.quaternion.fromArray(config.camera.quaternion);
     // Every download runs at the same time; the folders are drawn meanwhile.
     const folderBuild = prepareFolders();
-    const [gltf, lightmaps, environment, carpet, cameraModel, bustModel] = await Promise.all([
+    const [gltf, lightmaps, environment, carpet] = await Promise.all([
       new GLTFLoader()
         .setMeshoptDecoder(MeshoptDecoder)
         .loadAsync("assets/models/room.glb", (event) => {
@@ -1152,16 +1152,6 @@ async function start() {
       loadLightmaps(),
       loadEnvironment(),
       loadCarpet(),
-      // The security cameras of the entrance wall (scripts/space/cameras.js).
-      new GLTFLoader()
-        .setMeshoptDecoder(MeshoptDecoder)
-        .loadAsync("assets/models/camera.glb")
-        .catch(() => null),
-      // The bust that rises out of drawer C11_F05 (scripts/space/bust.js).
-      new GLTFLoader()
-        .setMeshoptDecoder(MeshoptDecoder)
-        .loadAsync("assets/models/bust.glb")
-        .catch(() => null),
     ]);
     if (environment) {
       scene.environment = environment.texture;
@@ -1230,8 +1220,6 @@ async function start() {
       ivy = createIvy(scene, plantDrawer, sharedUniforms, {
         onGreen: leaveForPlantimania,
       });
-    if (cameraModel) cameraWall = createCameraWall(scene, cameraModel);
-    if (bustModel && drawerById.get(BUST_DRAWER)) bustObject = createBust(scene, bustModel);
     figure = createFigure(FIGURE_AT, (await figurePoints) ?? undefined);
     scene.add(figure.object, figure.shadow, figure.pool);
     wallTitle = createWallTitle();
@@ -1307,6 +1295,10 @@ async function start() {
       startIntro();
     } else awaitEnter();
     invalidate();
+    // The camera wall and the bust are not needed to open the room: they
+    // download while the browser is idle, and appear a moment later.
+    const idle = window.requestIdleCallback ?? ((task) => setTimeout(task, 400));
+    idle(() => loadAccessories());
   } catch (error) {
     console.warn(
       "Room could not initialize:",
@@ -1318,6 +1310,18 @@ async function start() {
   }
 }
 
+/** The camera wall and the bust, loaded after the room is on screen. */
+async function loadAccessories() {
+  const load = (url) =>
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url).catch(() => null);
+  const [cameraModel, bustModel] = await Promise.all([
+    load("assets/models/camera.glb"),
+    load("assets/models/bust.glb"),
+  ]);
+  if (cameraModel) cameraWall = createCameraWall(scene, cameraModel);
+  if (bustModel && drawerById.get(BUST_DRAWER)) bustObject = createBust(scene, bustModel);
+  invalidate();
+}
 /** The loader steps aside: the room (or its construction) shows. */
 function openRoom() {
   awaitingEnter = false;
