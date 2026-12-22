@@ -1,5 +1,6 @@
 /* Native project details remain available when scripting is disabled. */
-#sceneError[hidden] {
+#sceneError[hidden],
+#scenePoster[hidden] {
   display: block !important;
 }
 #loadingState,

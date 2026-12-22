@@ -26,29 +26,16 @@ const LIGHT = new THREE.Color("#eef9f3");
 
 /**
  * The room has no real-time lamps (its light is baked), so the figure's
- * shadow is drawn from its own points: projected onto the floor from the
- * ceiling, leaning a little towards the entrance, then blurred. A dark
- * contact patch under the feet and a soft, wider shade.
+ * shadow is drawn: a soft dark contact patch under the feet. (Shading the
+ * floor point by point added nothing visible and took most of the loading
+ * time: one canvas blur for each of the 40,000 points.)
  */
-function shadowTexture(points, layers) {
+function shadowTexture() {
   const size = 256,
     extent = 1.8; // metres covered by the texture
   const c = document.createElement("canvas");
   c.width = c.height = size;
   const g = c.getContext("2d");
-  g.filter = "blur(7px)";
-  const px = (m) => (m / extent + 0.5) * size;
-  for (let i = 0; i < points.length / 3; i++) {
-    if (layers[i] > 0.5) continue;
-    const x = points[i * 3],
-      y = points[i * 3 + 1],
-      z = points[i * 3 + 2];
-    // Overhead light: near the floor the shade is dense; higher points cast
-    // a lighter, slightly displaced shadow (towards +z, the entrance).
-    const k = Math.max(0, 1 - y / 1.9);
-    g.fillStyle = `rgba(0,0,0,${0.035 + 0.085 * k * k})`;
-    g.fillRect(px(x) - 1.5, px(z + y * 0.12) - 1.5, 3, 3);
-  }
   g.filter = "blur(10px)";
   const contact = g.createRadialGradient(
     size / 2,
@@ -175,10 +162,7 @@ export function createFigure(position, source = humanPoints()) {
         gl_FragColor = vec4(uLight * a, a);
       }`,
   });
-  const { texture: shade, extent } = shadowTexture(
-    points,
-    layers ?? new Float32Array(n),
-  );
+  const { texture: shade, extent } = shadowTexture();
   const shadowMat = new THREE.MeshBasicMaterial({
     color: "#0e1a13",
     alphaMap: shade,

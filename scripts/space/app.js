@@ -1297,8 +1297,9 @@ async function start() {
     invalidate();
     // The camera wall and the bust are not needed to open the room: they
     // download while the browser is idle, and appear a moment later.
+    // (With a limit: the sphere's animation may never leave it idle.)
     const idle = window.requestIdleCallback ?? ((task) => setTimeout(task, 400));
-    idle(() => loadAccessories());
+    idle(() => loadAccessories(), { timeout: 1000 });
   } catch (error) {
     console.warn(
       "Room could not initialize:",
@@ -1318,8 +1319,21 @@ async function loadAccessories() {
     load("assets/models/camera.glb"),
     load("assets/models/bust.glb"),
   ]);
-  if (cameraModel) cameraWall = createCameraWall(scene, cameraModel);
-  if (bustModel && drawerById.get(BUST_DRAWER)) bustObject = createBust(scene, bustModel);
+  if (failed) return;
+  // Prepared out of the scene, with their shaders compiled in the
+  // background, so they join it without a hitch.
+  const waiting = new THREE.Scene();
+  const wall = cameraModel && createCameraWall(waiting, cameraModel);
+  const bustReady =
+    bustModel && drawerById.get(BUST_DRAWER) && createBust(waiting, bustModel);
+  waiting.environment = scene.environment;
+  waiting.environmentIntensity = scene.environmentIntensity;
+  await renderer.compileAsync(waiting, camera).catch(() => {});
+  if (failed) return;
+  if (wall) scene.add(wall.group);
+  if (bustReady) scene.add(bustReady.group);
+  cameraWall = wall || null;
+  bustObject = bustReady || null;
   invalidate();
 }
 /** The loader steps aside: the room (or its construction) shows. */

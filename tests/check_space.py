@@ -204,10 +204,13 @@ class SpaceChecks(unittest.TestCase):
         self.assertTrue(self.state()['awaitingEnter'])
         self.hold_sphere(3.4)
         self.wait_state('s.intro')
-        self.assertTrue(self.state()['sound']['created'], 'Holding unlocks the sound')
-        self.assertTrue(self.state()['intro'])
+        # One reading for everything: each takes seconds on software WebGL,
+        # and the entrance runs in real time meanwhile.
+        first = self.state()
+        self.assertTrue(first['intro'])
+        self.assertTrue(first['sound']['created'], 'Holding unlocks the sound')
+        start = first['camera']['position'][2]
         expect(self.page.locator('#skipIntro')).to_be_visible()
-        start = self.state()['camera']['position'][2]
         samples = []
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
@@ -338,9 +341,13 @@ class SpaceChecks(unittest.TestCase):
     def test_a_tube_flickers_and_the_room_settles(self):
         self.page.emulate_media(reduced_motion='no-preference')
         self.load('?debug&sinintro&sinparpadeo')
-        panels = self.page.evaluate('window.__efedegam.flicker([3])')
+        # Asked in the same breath: the flicker lasts less than a slow frame.
+        panels, flickering = self.page.evaluate('''async () => {
+          const { getRoomState } = await import('./scripts/space/app.js');
+          return [window.__efedegam.flicker([3]), getRoomState().lights.flickering];
+        }''')
         self.assertEqual(panels, [3])
-        self.assertTrue(self.state()['lights']['flickering'])
+        self.assertTrue(flickering)
         self.wait_state('!s.lights.flickering && s.lights.power === 1')
         self.assertTrue(self.state()['lights']['on'])
 
@@ -366,7 +373,7 @@ class SpaceChecks(unittest.TestCase):
 
     def test_named_drawers_keep_their_names(self):
         self.load()
-        tags = self.page.locator('.drawer-tag')
+        tags = self.page.locator('.drawer-tag:not(.about-hotspot)')
         expect(tags).to_have_count(5)
         names = [t.lower() for t in tags.all_inner_texts()]
         for name in ['el vacío', 'plantimanía', 'película analógica', 'teléfono', 'ticket']:

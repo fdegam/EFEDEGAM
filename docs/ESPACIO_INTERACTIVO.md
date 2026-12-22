@@ -103,8 +103,10 @@ Si WebGL no arranca o se interrumpe, aparecen la imagen estática y las seis fic
 
 ## Rendimiento
 
-- Unos 0,9 MB de descarga con la compresión del servidor: GLB de 1,6 MB (185 KB comprimido; geometría con meshopt, sin cuantizar y sin imágenes), texturas de luz de unos 0,2 MB, moqueta de 0,37 MB (foto y relieve) y Three.js.
-- Carga en paralelo: `index.html` anuncia al navegador todos los módulos y recursos (`modulepreload` / `preload`), de modo que se descargan a la vez en lugar de uno tras otro. Mientras llegan, la figura de puntos se calcula en un _worker_ (`scripts/space/points-worker.js`, con `human-points.js`; si el navegador no puede, se calcula como antes) y las carpetas del cajón 023 se dibujan. La imagen de respaldo se pide con prioridad baja.
+- Unos 1,1 MB de descarga hasta que la sala está lista, con la compresión del servidor: GLB de 1,6 MB (185 KB comprimido; geometría con meshopt, sin cuantizar y sin imágenes), texturas de luz de unos 0,2 MB, moqueta de 0,37 MB (foto y relieve) y Three.js.
+- Carga en paralelo: `index.html` anuncia al navegador todos los módulos y recursos (`modulepreload` / `preload`), de modo que se descargan a la vez en lugar de uno tras otro. Mientras llegan, la figura de puntos se calcula en un _worker_ (`scripts/space/points-worker.js`, con `human-points.js`; si el navegador no puede, se calcula como antes) y las carpetas del cajón 023 se dibujan. La imagen de respaldo solo se descarga si falla el 3D (o sin JavaScript).
+- El muro de cámaras y el busto (`loadAccessories` en `app.js`) se descargan y preparan **después** de que la sala esté lista, mientras el visitante ve la esfera de la entrada. No los añadas a `preload` ni `prefetch`: competirían con la sala.
+- Cuidado con `ctx.filter = "blur(…)"` dentro de un bucle: la sombra de la figura aplicaba uno por punto (40.000) y ocupaba casi toda la espera sin pintar nada visible.
 - 13 llamadas de dibujo (18 con el cajón 023 abierto: las 32 carpetas son instancias) y unos 32.000 triángulos. Los 156 cajones se dibujan en una malla por material. Cada vértice sabe a qué cajón pertenece y una pequeña textura guarda cuánto sobresale cada uno, de modo que se mueven por separado sin perder el agrupamiento.
 - Render bajo demanda: sin movimiento no se dibuja. Resolución de píxel limitada a 1,7.
 

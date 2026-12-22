@@ -65,18 +65,22 @@ function softGlowTexture() {
 export function createBust(scene, gltf) {
   const source = gltf.scene.getObjectByProperty("type", "Mesh");
   const geometry = source.geometry;
-  geometry.computeBoundingBox();
-  // Stand the bust on its own centre so it turns about its middle.
-  const centre = new THREE.Vector3();
-  geometry.boundingBox.getCenter(centre);
-  geometry.translate(-centre.x, -centre.y, -centre.z);
-  const size = new THREE.Vector3();
-  geometry.boundingBox.getSize(size);
-  const radius = size.length() / 2;
+  // Stand the bust on its own centre so it turns about its middle. The file
+  // stores whole-number positions that its node scales to metres, so the
+  // centring goes in the transform: the geometry itself is never touched.
+  source.updateWorldMatrix(true, false);
+  const box = new THREE.Box3().setFromObject(source);
+  const centre = box.getCenter(new THREE.Vector3());
+  const radius = box.getSize(new THREE.Vector3()).length() / 2;
+  const centred = (mesh) => {
+    mesh.applyMatrix4(source.matrixWorld);
+    mesh.position.sub(centre);
+    return mesh;
+  };
 
   const group = new THREE.Group();
   group.name = "Bust";
-  const body = new THREE.Mesh(geometry, source.material);
+  const body = centred(new THREE.Mesh(geometry, source.material));
   body.name = "Bust_Chrome";
   body.castShadow = false;
   group.add(body);
@@ -91,9 +95,11 @@ export function createBust(scene, gltf) {
     blending: THREE.AdditiveBlending,
     side: THREE.FrontSide,
   });
-  const halo = new THREE.Mesh(geometry, haloMat);
+  const haloMesh = centred(new THREE.Mesh(geometry, haloMat));
+  haloMesh.renderOrder = 4;
+  const halo = new THREE.Group();
+  halo.add(haloMesh);
   halo.scale.setScalar(1.09);
-  halo.renderOrder = 4;
   halo.name = "Bust_Halo";
   group.add(halo);
 
