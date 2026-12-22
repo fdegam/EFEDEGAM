@@ -20,8 +20,8 @@ Abre la raíz del servidor en el navegador. Los módulos JavaScript requieren HT
 - La tecla «Ctrl» de la esquina superior izquierda (o la tecla Ctrl del teclado, pulsada sola) apaga y enciende las luces.
 - «Saltar entrada», Escape o un clic terminan la secuencia inicial. Con movimiento reducido no se reproduce.
 - Pulsa cualquier cajón para abrirlo o cerrarlo. Los cajones con etiqueta acercan la cámara y muestran un panel.
-- Pulsa el cajón 023, su marcador o «Ir a proyectos» para acercarte; después abre el cajón y elige una carpeta física o una ficha de la lista.
-- «Volver a explorar» recupera la posición anterior. «Vista inicial» devuelve la cámara a su encuadre y cierra el cajón. Escape cierra primero la ficha y después permite volver a explorar.
+- Pulsa un cajón con nombre para acercarte: vibra para indicar que se puede abrir. Púlsalo otra vez para abrirlo y otra para cerrarlo; al cerrarse, la cámara vuelve a donde estabas. En el 023, pulsa una carpeta para ver su ficha.
+- No hay botones ni tarjetas de ayuda a la vista. Con el teclado (Tab) aparecen los de «Vista inicial», «Ir a proyectos», «Volver a explorar» y los del cajón. Escape cierra primero la ficha y después permite volver a explorar.
 
 Si el dispositivo no puede mostrar WebGL, las mismas fichas se pueden consultar en la propia página, sobre la imagen estática de la sala. También están disponibles sin JavaScript. No existe una segunda versión del portfolio detrás de un menú.
 
@@ -36,6 +36,7 @@ Si el dispositivo no puede mostrar WebGL, las mismas fichas se pueden consultar 
 | `scripts/space/navigation.js`       | Movimiento, gestos y límites de la sala                     |
 | `scripts/space/human-points.js`     | Nube de puntos de la figura, calculada en un _worker_       |
 | `scripts/space/glow.js`             | Halo de los paneles de luz del techo                        |
+| `scripts/space/smoke.js`            | Humo que el cursor mueve en las nubes de puntos             |
 | `scripts/space/sound.js`            | Sonido sintetizado: fluorescentes, cajones, hiedra, figura  |
 | `scripts/space/orb.js`              | Esfera de partículas de la entrada (mantener pulsado)       |
 | `scripts/projects.js`               | Fuente editable de las fichas de ejemplo                    |

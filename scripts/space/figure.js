@@ -6,14 +6,17 @@ import * as THREE from "three";
  * 2.26 m), modelled in the round in human-points.js, as a glowing cloud
  * with a soft halo.
  *
- * It turns slowly, the points shy away from the pointer like dust, and they
- * part around the camera when it walks (or rushes) through the figure.
+ * It turns slowly, the cursor stirs the points like smoke (smoke.js), and
+ * they part around the camera when it walks (or rushes) through the figure.
+ * Under the cursor it stops turning, and the part of the body that would
+ * open lights up and keeps its place, so that it can be pressed.
  *
  * Future: replace the procedural body with the owner's own scan. Any point
  * cloud works: pass `{ points: Float32Array(xyz…), layers?: Float32Array }`
  * to `createFigure` (metres, feet at y = 0, facing +z).
  */
 import { BONES, humanPoints, REACH } from "./human-points.js";
+import { SMOKE } from "./smoke.js";
 
 // Per-point randomness for the shader (twinkle, size, dust); the body's
 // shape itself comes from human-points.js.
@@ -123,13 +126,17 @@ export function boneAt(name, pose) {
     tip: new THREE.Vector3(...BONES[i].tip).applyMatrix4(m),
   };
 }
+/** The bones of the same part of the body, and side, as `bone`. */
+const sameLimb = (bone) =>
+  new Set(BONES.flatMap((b, i) => (b.zone === bone.zone && (bone.zone === "torso" || b.name.slice(-1) === bone.name.slice(-1)) ? [i] : [])));
 export const boneLength = (name) => rest[BONES.findIndex((b) => b.name === name)].length;
 
 /**
  * Builds the figure at `position`. Returns { object, update(dt, state) }.
  * state: { assemble 0–1, luminous 0–1, opacity 0–1, ray: Ray|null, camera, reduced }.
  */
-export function createFigure(position, source = humanPoints()) {
+export function createFigure(position, source, smoke) {
+  source ??= humanPoints();
   const { points, layers, bones } = source;
   const n = points.length / 3;
   const geo = new THREE.BufferGeometry();
@@ -157,9 +164,10 @@ export function createFigure(position, source = humanPoints()) {
     uAssemble: { value: 1 },
     uOpacity: { value: 1 },
     uLuminous: { value: 0 },
-    uFlowPos: { value: new THREE.Vector3(0, -100, 0) },
-    uFlow: { value: new THREE.Vector3() },
-    uStir: { value: 0 },
+    ...smoke.uniforms,
+    uReach: { value: 0.06 }, // metres that the smoke may carry a point
+    uTall: { value: 600 }, // height of the screen, in pixels
+    uHot: { value: BONES.map(() => 0) }, // 1: bones under the cursor
     uCam: { value: new THREE.Vector3() },
     uPart: { value: 1 }, // 0: the points do not part around the camera
     uScale: { value: 600 },
@@ -180,8 +188,10 @@ export function createFigure(position, source = humanPoints()) {
       uniform mat4 uBones[${BONES.length}];
       uniform float uFine, uInk;
       uniform vec2 uClear;
-      uniform float uTime, uAngle, uAssemble, uOpacity, uStir, uScale, uLuminous;
-      uniform vec3 uFlowPos, uFlow, uCam;
+      uniform float uTime, uAngle, uAssemble, uOpacity, uScale, uLuminous, uReach, uTall;
+      uniform float uHot[${BONES.length}];
+      uniform vec3 uCam;
+      ${SMOKE}
       uniform float uPart;
       varying float vAlpha, vGlow, vLayer;
       void main() {
@@ -199,20 +209,6 @@ export function createFigure(position, source = humanPoints()) {
         vec3 w = (modelMatrix * vec4(p, 1.0)).xyz;
         // A living surface: a breath of motion per point.
         w += 0.0035 * vec3(sin(uTime * 1.7 + aSeed * 40.0), sin(uTime * 1.3 + aSeed * 71.0), cos(uTime * 1.5 + aSeed * 13.0));
-        // The pointer stirs the points like smoke: they are carried along
-        // its motion, curl around it and drift, then settle back. Nothing
-        // is pushed away radially, so no hole opens.
-        vec3 rel = w - uFlowPos;
-        float fall = exp(-dot(rel, rel) / (0.34 * 0.34));
-        vec3 turb = vec3(
-          sin(w.y * 7.0 + uTime * 1.3 + aSeed * 6.0),
-          sin(w.z * 6.0 + uTime * 1.1 + aSeed * 4.0),
-          sin(w.x * 7.0 + uTime * 1.7 + aSeed * 5.0));
-        vec3 axis = normalize(uFlow + vec3(1e-4, 0.0, 0.0));
-        vec3 swirl = cross(axis, rel);
-        float f = fall * uStir;
-        w += fall * uFlow * (0.16 + aSeed * 0.16)
-          + f * (turb * 0.045 + swirl * 0.9);
         // Walking through: the points part around the camera.
         vec3 fc = w - uCam;
         float dc = length(fc);
@@ -220,11 +216,13 @@ export function createFigure(position, source = humanPoints()) {
         w += fc / max(dc, 1e-4) * g * 0.55;
         vec4 mv = viewMatrix * vec4(w, 1.0);
         gl_Position = projectionMatrix * mv;
+        float hot = mix(uHot[int(aBone.x + 0.5)], uHot[int(aBone.y + 0.5)], aBone.z);
+        float f = waft(gl_Position, aSeed, uReach * (1.0 - 0.8 * hot) * uScale / uTall / max(0.1, -mv.z));
         // Body sparks and a faint halo; in the dark the halo grows strong.
         float layer = aLayer < 0.5 ? 0.75 * (1.0 + 0.6 * uLuminous) : mix(0.045, 0.26, uLuminous);
         // Dust only exists while it gathers: nothing floats before.
         vAlpha = uOpacity * clamp(uAssemble * 3.0, 0.0, 1.0) * layer * mix(1.0, smoothstep(0.08, 0.4, dc), uPart) * (0.75 + 0.25 * sin(uTime * 2.0 + aSeed * 60.0));
-        vGlow = f + g;
+        vGlow = f * 0.35 + g + hot * 1.1;
         vLayer = aLayer;
         float size = aLayer < 0.5 ? 0.0047 + aSeed * 0.0047 : (0.05 + aSeed * 0.07) * (1.0 + 0.55 * uLuminous);
         // Under a text, nothing.
@@ -232,7 +230,7 @@ export function createFigure(position, source = humanPoints()) {
         vAlpha *= 1.0 - uClear.x * smoothstep(-0.12, 0.02, at.x);
         vAlpha *= 1.0 - uClear.y * smoothstep(0.12, -0.02, at.y);
         if (aLayer > 0.5) vAlpha *= 1.0 - 0.8 * uInk;
-        gl_PointSize = clamp(size * uFine * uScale / -mv.z, 1.0, aLayer < 0.5 ? 8.0 : 96.0);
+        gl_PointSize = clamp(size * (1.0 + 0.3 * hot) * uFine * uScale / -mv.z, 1.0, aLayer < 0.5 ? 8.0 : 96.0);
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uLight;
@@ -309,38 +307,19 @@ export function createFigure(position, source = humanPoints()) {
     position.clone().add(new THREE.Vector3(-0.34, 0, -0.34)),
     position.clone().add(new THREE.Vector3(0.34, REACH, 0.34)),
   );
-  // Pointer as a stirring stick: where it crosses the figure's axis.
   let time = 0,
-    pointerAt = null;
-  const last = new THREE.Vector3(),
-    velocity = new THREE.Vector3(),
-    axis = position.clone();
-  let hasLast = false;
+    spin = 1; // 0: it waits, still, under the cursor
   return {
     object,
     shadow,
     pool,
     bounds,
-    /** How strongly the pointer is stirring the points (0–1+), for sound. */
-    get stir() {
-      return uniforms.uStir.value;
-    },
-    setPointer(ray) {
-      if (!ray) {
-        pointerAt = null;
-        hasLast = false;
-        return;
-      }
-      // Point of the ray nearest the figure's vertical axis.
-      const o = ray.origin,
-        d = ray.direction;
-      const dxz = d.x * d.x + d.z * d.z;
-      const t =
-        dxz > 1e-6 ? ((axis.x - o.x) * d.x + (axis.z - o.z) * d.z) / dxz : 0;
-      pointerAt = o.clone().addScaledVector(d, Math.max(0, t));
-    },
     get angle() {
       return uniforms.uAngle.value;
+    },
+    /** True while it stands still under the cursor. */
+    get waiting() {
+      return spin < 0.1;
     },
     /** True while it changes posture. */
     get posing() {
@@ -370,34 +349,27 @@ export function createFigure(position, source = humanPoints()) {
         ink = 0,
         fine = 1,
         clear = 0,
+        hovered = null, // the bone under the cursor
       },
     ) {
       time += dt;
-      const flow = uniforms.uFlow.value;
-      if (pointerAt && hasLast && dt > 0) {
-        velocity
-          .subVectors(pointerAt, last)
-          .divideScalar(dt)
-          .clampLength(0, 1.6);
-      } else velocity.set(0, 0, 0);
-      if (pointerAt) {
-        uniforms.uFlowPos.value.lerp(pointerAt, 1 - Math.exp(-dt * 12));
-        last.copy(pointerAt);
-        hasLast = true;
-      }
-      // The smoke follows the stick, then lingers and slowly settles.
-      flow.lerp(velocity, 1 - Math.exp(-dt * 2.6));
-      uniforms.uStir.value = Math.max(
-        uniforms.uStir.value * Math.exp(-dt * 1.3),
-        Math.min(1, velocity.length() * 0.9),
-      );
       uniforms.uTime.value = reduced ? 0 : time;
       if (facing !== null) {
         // The short way round, slowing down as it arrives.
         const turn = Math.PI * 2;
         const left = ((((facing - uniforms.uAngle.value) % turn) + turn * 1.5) % turn) - Math.PI;
         uniforms.uAngle.value += left * (reduced ? 1 : 1 - Math.exp(-dt * 3.4));
-      } else if (!reduced) uniforms.uAngle.value += dt * 0.22; // a full turn in ~29 s
+      } else if (!reduced) {
+        spin += ((hovered ? 0 : 1) - spin) * (1 - Math.exp(-dt * 5));
+        uniforms.uAngle.value += dt * 0.22 * spin; // a full turn in ~29 s
+      }
+      // The whole part lights up: an arm is two bones of the same side.
+      const over = hovered && sameLimb(hovered);
+      uniforms.uHot.value.forEach((hot, i, all) => {
+        all[i] = hot + ((over?.has(i) ? 1 : 0) - hot) * (1 - Math.exp(-dt * 9));
+      });
+      uniforms.uReach.value = part ? 0.06 : 0.045;
+      uniforms.uTall.value = viewportHeight;
       if (postureAt < 1) {
         postureAt = reduced ? 1 : Math.min(1, postureAt + dt / 1.5);
         const k = postureAt * postureAt * (3 - 2 * postureAt);
@@ -427,7 +399,7 @@ export function createFigure(position, source = humanPoints()) {
       uniforms.uScale.value =
         viewportHeight /
         (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
-      return !reduced || uniforms.uStir.value > 2e-3 || flow.length() > 1e-3;
+      return !reduced || uniforms.uHot.value.some((hot, i) => Math.abs(hot - (over?.has(i) ? 1 : 0)) > 0.02);
     },
   };
 }

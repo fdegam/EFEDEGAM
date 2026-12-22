@@ -3,17 +3,23 @@ import { BACKDROP, FRONT } from "./stage.js";
 
 /**
  * The sphere above the head: the applications the owner is making with AI.
- * Their views (assets/apps/atlas.webp) lie on a sphere that turns slowly,
- * among thin orbits; inside it flutters a ball of liquid glass, restless,
- * which bends the room behind it. The glass follows the owner's reference
- * (an animated orb): the grain of a screen, sharp folds inside, fins pulled
- * out of its skin towards the orbits, and rainbows where light gathers.
+ * Their views (assets/apps/atlas.webp) lie on a sphere that turns slowly.
+ * Inside it, a ball of liquid glass, which bends the room behind it, and its
+ * orbits: one body. It follows the owner's reference (an animated orb): the
+ * ball keeps its place and tumbles without rest; the orbits tilt around it,
+ * and its skin is pulled out in sharp fins that run along them, while they
+ * ripple with the same swell and give way where a fin pulls.
  */
 const CARDS = 64;
-const BALL = 0.4; // radius of the glass, of the sphere's
+const BALL = 0.44; // radius of the glass, of the sphere's
+
+const FINS = 5;
+const RINGS = [0.76, 0.86, 0.95]; // of the sphere's radius: between glass and views
 
 const WAVES = /* glsl */ `
   uniform float uTime, uStir;
+  uniform vec4 uFin[${FINS}]; // where each fin points, and how far it reaches
+  uniform vec3 uFlat[${FINS}]; // across its blade: the axis of its orbit
   vec3 hash3(vec3 p) {
     p = vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)));
     return fract(sin(p) * 43758.5453) * 2.0 - 1.0;
@@ -24,26 +30,28 @@ const WAVES = /* glsl */ `
     return mix(mix(mix(G(vec3(0,0,0)), G(vec3(1,0,0)), u.x), mix(G(vec3(0,1,0)), G(vec3(1,1,0)), u.x), u.y),
                mix(mix(G(vec3(0,0,1)), G(vec3(1,0,1)), u.x), mix(G(vec3(0,1,1)), G(vec3(1,1,1)), u.x), u.y), u.z);
   }
-  // Fins: the skin is pulled out along a few wandering ridges, sharp at the tip.
+  // Fins: the skin is pulled out along an orbit, sharp at the tip.
   float fins(vec3 n) {
     float f = 0.0;
-    for (int i = 0; i < 5; i++) {
-      float k = float(i), t = uTime * (0.32 + 0.07 * k) + k * 2.4;
-      vec3 d = normalize(vec3(sin(t + k), sin(t * 0.83 + k * 1.9), cos(t * 1.13 + k * 0.7)));
-      vec3 side = normalize(cross(d, vec3(sin(k * 3.1), cos(k * 1.3), 0.4)));
+    for (int i = 0; i < ${FINS}; i++) {
+      vec3 d = uFin[i].xyz;
+      float front = dot(n, d);
+      if (front <= 0.0) continue;
       vec3 r = n - d;
-      float across = dot(r, side), along = length(r - side * across);
-      float reach = 0.55 + 0.45 * sin(uTime * (0.9 + 0.2 * k) + k * 4.0);
-      f += step(0.0, dot(n, d)) * reach * exp(-pow(abs(across) * 9.0, 0.8) - along * 6.5);
+      float across = dot(r, uFlat[i]), along = length(r - uFlat[i] * across);
+      f += uFin[i].w * smoothstep(0.0, 0.3, front) * exp(-sqrt(across * across + 0.0007) * 7.5 - pow(along * 3.4, 1.25));
     }
     return f;
   }
-  float swell(vec3 n) {
-    float t = uTime * 0.95;
+  // The slow swell of the liquid, felt by the ball and by its orbits.
+  float tide(vec3 n) {
+    float t = uTime * 0.42;
     float big = gnoise(n * 1.1 + vec3(0.0, t, t * 0.6));
-    float mid = gnoise(n * 2.3 + vec3(t * 1.3, -t, big * 1.5));
-    return 1.0 + (big * 0.2 + mid * 0.07) * (1.0 + uStir * 0.8) + fins(n) * (0.8 + 0.4 * uStir);
-  }`;
+    return big + 0.45 * gnoise(n * 2.1 + vec3(t * 1.2, -t, big * 1.2));
+  }
+  float swell(vec3 n) {
+    return 1.0 + tide(n) * 0.13 * (1.0 + uStir) + fins(n);
+    }`;
 
 export function createAppsSphere(apps, atlas, stage, radius = 0.2) {
   const group = new THREE.Group();
@@ -52,6 +60,8 @@ export function createAppsSphere(apps, atlas, stage, radius = 0.2) {
     ...stage.uniforms,
     uTime: { value: 0 },
     uStir: { value: 0 },
+    uFin: { value: Array.from({ length: FINS }, () => new THREE.Vector4(0, 1, 0, 0)) },
+    uFlat: { value: Array.from({ length: FINS }, () => new THREE.Vector3(1, 0, 0)) },
     uShow: { value: 0 },
     uRes: { value: new THREE.Vector2(1, 1) },
     uPower: { value: 1 },
@@ -85,14 +95,14 @@ export function createAppsSphere(apps, atlas, stage, radius = 0.2) {
         ${WAVES}
         // Folds inside the glass: planes of different thickness, cut sharply.
         float folds(vec3 p) {
-          float t = uTime * 0.4;
+          float t = uTime * 0.22;
           float a = gnoise(p * 1.15 + vec3(t, -t * 0.7, 0.0)), b = gnoise(p * 1.6 + vec3(5.0 - t, a * 2.0, t));
           float v = 0.76 + 0.2 * smoothstep(-0.02, 0.02, a) - 0.46 * smoothstep(0.16, 0.18, b) + 0.2 * smoothstep(0.24, 0.255, a + b * 0.6);
           return v + 0.26 * gnoise(p * 2.2 + 11.0) - 0.16 * smoothstep(-0.16, -0.19, b);
         }
         // Light gathered in thin bright threads.
         float threads(vec3 p) {
-          float t = uTime * 0.55;
+          float t = uTime * 0.3;
           float r = abs(gnoise(p * 1.7 + vec3(0.0, t, -t)) + 0.35 * gnoise(p * 4.0 - t));
           return smoothstep(0.035, 0.0, r) * smoothstep(0.02, 0.3, gnoise(p * 1.3 + vec3(t, 3.0, 0.0)));
         }
@@ -126,54 +136,64 @@ export function createAppsSphere(apps, atlas, stage, radius = 0.2) {
   );
   ball.scale.setScalar(radius * BALL);
   ball.renderOrder = 7;
-  /* The orbits: a fine grey line with a coloured ghost at each side. */
+  /* The orbits: threads of the same liquid, with a coloured ghost each side. */
   const orbits = new THREE.Group();
-  const line = (color, opacity) =>
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false });
-  const lines = [];
-  [
-    [1.02, 1.1, 0.35, 0.2],
-    [0.94, 1.32, -0.55, 0.9],
-    [1.12, 1.24, 0.62, -0.5],
-    [0.8, 0.7, 0.15, 0.4],
-    [0.72, 1.9, -0.2, -0.9],
-  ].forEach(([size, tilt, roll, speed], i) => {
+  const ringGeometry = new THREE.TorusGeometry(1, 0.0024, 5, 220);
+  RINGS.forEach((size, i) => {
     const orbit = new THREE.Group();
+    // Seen by the shader: the fins of the ball, in the space of this orbit.
+    const mine = {
+      uFin: { value: Array.from({ length: FINS }, () => new THREE.Vector4(0, 1, 0, 0)) },
+      uFlat: uniforms.uFlat,
+      uSpin: { value: new THREE.Matrix3() },
+    };
     [
-      ["#8a9096", 0.75, 0],
-      ["#35d6e8", 0.5, 0.0032],
-      ["#ff4a6b", 0.42, -0.0032],
-    ].forEach(([color, opacity, off]) => {
-      const m = line(color, opacity);
-      m.userData.opacity = opacity;
-      lines.push(m);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius * size * (1 + off), radius * 0.0021, 5, 160), m);
+      ["#7f868d", 0.85, 0],
+      ["#22c9de", 0.5, 1],
+      ["#ff4a6b", 0.45, -1],
+    ].forEach(([color, opacity, ghost]) => {
+      const ring = new THREE.Mesh(
+        ringGeometry,
+        new THREE.ShaderMaterial({
+          uniforms: {
+            ...uniforms,
+            ...mine,
+            uColor: { value: new THREE.Color(color).convertLinearToSRGB() },
+            uAlpha: { value: opacity },
+            uGhost: { value: ghost },
+          },
+          transparent: true,
+          depthWrite: false,
+          vertexShader: /* glsl */ `
+            uniform mat3 uSpin; uniform float uGhost; varying float vPull;
+            ${WAVES}
+            void main() {
+              vec3 d = vec3(normalize(position.xy), 0.0), skin = position - d;
+              vec3 n = uSpin * d; // the same swell as the ball, at the same side
+              float a = tide(n), b = tide(n.zxy + 3.0);
+              vPull = 0.0;
+              for (int i = 0; i < ${FINS}; i++)
+                vPull += uFin[i].w * exp(-(1.0 - dot(d, uFin[i].xyz)) * 16.0);
+              // The liquid draws it in, and it shakes there.
+              float shake = sin(atan(d.y, d.x) * 34.0 - uTime * 3.0) * 0.007 * vPull;
+              float r = 1.0 + a * 0.09 * (1.0 + 0.8 * uStir) - vPull * 0.045 + shake + uGhost * (0.004 + 0.03 * abs(a) * abs(b) + 0.012 * vPull);
+              vec3 p = d * r + skin * (1.0 + vPull * 1.4) + vec3(0.0, 0.0, b * 0.11 + shake);
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+            }`,
+          fragmentShader: /* glsl */ `
+            uniform vec3 uColor; uniform float uAlpha, uShow; varying float vPull;
+            void main() { gl_FragColor = vec4(uColor, uShow * min(1.0, uAlpha * (0.8 + vPull))); }`,
+        }),
+      );
       ring.renderOrder = 5;
+      ring.frustumCulled = false;
       orbit.add(ring);
     });
-    orbit.scale.y = 0.82 + 0.05 * i;
-    orbit.rotation.set(tilt, 0, roll);
-    orbit.userData.speed = speed;
+    orbit.scale.setScalar(radius * size);
+    orbit.rotation.set([1.15, 1.75, 0.55][i], [0.3, -0.45, 0.9][i], 0);
+    orbit.userData = mine;
     orbits.add(orbit);
   });
-  /* Slivers thrown off by the glass: short arcs, split into colours. */
-  const slivers = new THREE.Group();
-  for (let i = 0; i < 9; i++) {
-    const s = new THREE.Group(),
-      r = radius * BALL * (1.12 + (i % 4) * 0.1),
-      arc = 0.12 + (i % 3) * 0.12;
-    [["#ff3b30", -1], ["#27d34b", 0], ["#2f6bff", 1]].forEach(([color, off]) => {
-      const m = line(color, 0.85);
-      m.userData.opacity = 0.85;
-      lines.push(m);
-      const o = new THREE.Mesh(new THREE.TorusGeometry(r + off * radius * 0.004, radius * 0.0024, 4, 14, arc), m);
-      o.rotation.z = off * 0.02;
-      o.renderOrder = 8;
-      s.add(o);
-    });
-    s.rotation.set(i * 1.7, i * 2.3, i * 0.9);
-    slivers.add(s);
-  }
   /* The views of the applications. */
   const { columns, rows, cells } = apps.atlas;
   const cell = new Float32Array(CARDS * 2),
@@ -239,16 +259,23 @@ export function createAppsSphere(apps, atlas, stage, radius = 0.2) {
     cards.instanceMatrix.needsUpdate = true;
   }
   place(0);
-  group.add(cards, orbits, ball, slivers);
+  group.add(cards, orbits, ball);
   group.traverse((o) => o.layers.set(FRONT));
 
   let time = 0,
     speed = 1,
-    hovered = -1,
-    nextDart = 0;
-  const target = new THREE.Vector3(),
-    velocity = new THREE.Vector3(),
-    pull = new THREE.Vector3();
+    hovered = -1;
+  const axis = new THREE.Vector3(),
+    out = new THREE.Vector3(),
+    twist = new THREE.Quaternion(),
+    undo = new THREE.Quaternion(),
+    own = new THREE.Vector3(),
+    spinning = new THREE.Matrix4();
+  // Each fin runs along an orbit, at its own pace.
+  const fins = Array.from({ length: FINS }, (_, i) => ({ ring: i % RINGS.length, at: i * 2.51, pace: [0.34, -0.27, 0.22, -0.4, 0.3][i] }));
+  /** Turns `object` by `rate` radians a second around `axis` (group space). */
+  const tumble = (object, about, rate, dt) =>
+    object.quaternion.premultiply(twist.setFromAxisAngle(own.copy(about).normalize(), rate * dt)).normalize();
   const middle = new THREE.Vector3(),
     spot = new THREE.Vector3(),
     where = new THREE.Matrix4();
@@ -298,37 +325,36 @@ export function createAppsSphere(apps, atlas, stage, radius = 0.2) {
       uniforms.uShow.value = Math.min(1, show * 1.4);
       uniforms.uPower.value = power;
       uniforms.uRes.value.set(width, height);
-      lines.forEach((l) => (l.opacity = l.userData.opacity * show));
       // It slows down under the cursor, so a view can be pressed.
       speed += ((hovered >= 0 ? 0.04 : 1) - speed) * Math.min(1, dt * 6);
       cards.rotation.y += step * 0.3 * speed; // a turn in ~20 s, around the glass
       cards.rotation.x = 0.22 + Math.sin(time * 0.2) * 0.08;
-      orbits.children.forEach((o) => (o.rotation.z += step * 0.12 * o.userData.speed));
       for (let i = 0; i < CARDS; i++) grown[i] += ((i === hovered ? 1 : 0) - grown[i]) * Math.min(1, dt * 9);
       place(show);
-      // The glass flutters: it darts to a new place, overshoots, and off again.
-      if (step) {
-        if (time > nextDart) {
-          nextDart = time + 0.45 + Math.random() * 0.9;
-          target.randomDirection().multiplyScalar(radius * (0.12 + Math.random() * 0.26));
-        }
-        for (let i = 0; i < 3; i++) {
-          pull.copy(target).sub(ball.position).multiplyScalar(26).addScaledVector(velocity, -4.6);
-          velocity.addScaledVector(pull, step / 3);
-          ball.position.addScaledVector(velocity, step / 3);
-        }
-        // Never out of the sphere.
-        const limit = radius * (1 - BALL * 1.25);
-        if (ball.position.length() > limit) ball.position.setLength(limit);
-      }
-      slivers.position.copy(ball.position);
-      slivers.children.forEach((o, i) => {
-        o.rotation.z += step * (0.5 + (i % 3) * 0.35);
-        o.rotation.x += step * 0.23;
-        o.visible = Math.sin(time * 1.3 + i * 2.1) > -0.1; // they come and go
+      // The glass tumbles where it is, a turn in ~9 s around an axis that
+      // wanders: restless, and never a jump. The orbits are dragged along.
+      axis.set(Math.sin(time * 0.31) * 0.8, 1, Math.cos(time * 0.23 + 1) * 0.7);
+      tumble(ball, axis, 0.7, step);
+      orbits.children.forEach((o, i) => {
+        out.set(Math.sin(i * 2.1 + time * 0.17), Math.cos(i * 1.3 - time * 0.13) * 0.6, Math.cos(i * 2.6 + time * 0.11));
+        tumble(o, axis, 0.2, step);
+        tumble(o, out, 0.42 + 0.1 * i, step);
+        o.userData.uSpin.value.setFromMatrix4(spinning.makeRotationFromQuaternion(twist.copy(undo.copy(ball.quaternion).invert()).multiply(o.quaternion)));
       });
-      const rush = velocity.length() / radius;
-      uniforms.uStir.value += (Math.min(1.2, rush * 0.7 + (hovered >= 0 ? 0.5 : 0)) - uniforms.uStir.value) * Math.min(1, dt * 5);
+      ball.position.set(Math.sin(time * 0.53), Math.sin(time * 0.71 + 1), Math.sin(time * 0.37 + 2)).multiplyScalar(radius * 0.025);
+      undo.copy(ball.quaternion).invert();
+      fins.forEach((f, i) => {
+        f.at += step * f.pace;
+        const orbit = orbits.children[f.ring];
+        // They grow and sink back, some of them always out.
+        const reach = 0.12 + 0.72 * Math.pow(0.5 + 0.5 * Math.sin(time * 0.62 + i * 2.4), 1.6) * (1 + 0.25 * uniforms.uStir.value);
+        out.set(Math.cos(f.at), Math.sin(f.at), 0);
+        orbits.children.forEach((o, k) => o.userData.uFin.value[i].set(out.x, out.y, 0, k === f.ring ? reach : 0));
+        out.applyQuaternion(orbit.quaternion).applyQuaternion(undo);
+        uniforms.uFin.value[i].set(out.x, out.y, out.z, reach);
+        uniforms.uFlat.value[i].set(0, 0, 1).applyQuaternion(orbit.quaternion).applyQuaternion(undo);
+      });
+      uniforms.uStir.value += ((hovered >= 0 ? 0.7 : 0) - uniforms.uStir.value) * Math.min(1, dt * 2.5);
       ball.scale.setScalar(radius * BALL * Math.min(1, show * 1.3));
       return !reduced;
     },

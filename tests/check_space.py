@@ -62,7 +62,7 @@ class SpaceChecks(unittest.TestCase):
     def enter(self):
         # With motion allowed, the loader waits for «Mantener pulsado para abrir».
         if self.page.locator('#enterRoom').is_visible():
-            self.hold_sphere(3.4)
+            self.hold_sphere(1.6)
 
     def hold_sphere(self, seconds):
         box = self.page.locator('#enterRoom').bounding_box()
@@ -70,6 +70,16 @@ class SpaceChecks(unittest.TestCase):
         self.page.mouse.down()
         self.page.wait_for_timeout(int(seconds * 1000))
         self.page.mouse.up()
+
+    def key(self, target):
+        """The room's buttons are only for the keyboard: reach one and press it."""
+        button = self.page.locator(target) if isinstance(target, str) else target
+        button.focus()
+        self.page.keyboard.press('Enter')
+
+    def press_drawer(self, name):
+        point = self.page.evaluate("async id => (await import('./scripts/space/app.js')).getRoomState().drawerScreen(id)", name)
+        self.page.mouse.click(point['x'], point['y'])
 
     def state(self):
         return self.page.evaluate("async () => (await import('./scripts/space/app.js')).getRoomState()")
@@ -119,7 +129,7 @@ class SpaceChecks(unittest.TestCase):
             }''', direction)
             state = self.state()
             self.assertAlmostEqual(state['camera']['position'][2], state['bounds'][edge], places=4)
-        self.page.locator('#resetCamera').click()
+        self.key('#resetCamera')
         self.assertEqual(self.state()['camera'], before)
 
     def test_drag_rotates_without_opening_a_drawer(self):
@@ -132,7 +142,7 @@ class SpaceChecks(unittest.TestCase):
         current = self.state()
         self.assertNotEqual(current['camera']['quaternion'], before)
         self.assertFalse(current['selected'])
-        self.page.locator('#resetCamera').click()
+        self.key('#resetCamera')
 
     def test_focus_open_projects_and_return(self):
         self.load()
@@ -143,7 +153,7 @@ class SpaceChecks(unittest.TestCase):
         closed = self.state()
         self.assertTrue(closed['selected'])
         self.assertLess(closed['camera']['position'][2], before['position'][2])
-        self.page.locator('#toggleDrawer').click()
+        self.key('#toggleDrawer')
         opened = self.state()
         self.assertTrue(opened['isOpen'])
         self.assertAlmostEqual(opened['drawerZ'] - closed['drawerZ'], .34, places=4)
@@ -151,15 +161,15 @@ class SpaceChecks(unittest.TestCase):
         expect(choices).to_have_count(6)
         for index in range(6):
             expected = choices.nth(index).inner_text()
-            choices.nth(index).click()
+            self.key(choices.nth(index))
             expect(self.page.locator('#projectDialog')).to_be_visible()
             expect(self.page.locator('#projectTitle')).to_have_text(expected)
             self.page.keyboard.press('Escape')
             expect(self.page.locator('#projectDialog')).not_to_be_visible()
-        self.page.locator('#backToExplore').click()
+        self.key('#backToExplore')
         self.assertEqual(self.state()['camera'], before)
         self.assertFalse(self.state()['selected'])
-        self.page.locator('#resetCamera').click()
+        self.key('#resetCamera')
         self.assertFalse(self.state()['isOpen'])
 
     def test_mobile_touch_controls_and_dialog(self):
@@ -174,27 +184,34 @@ class SpaceChecks(unittest.TestCase):
         self.page.touchscreen.tap(195, 690)
         self.wait_state('s.camera.position[2] !== ' + str(before[2]) + ' || s.camera.position[0] !== ' + str(before[0]))
         self.assertNotEqual(self.state()['camera']['position'], before)
-        self.page.locator('#focusProjects').tap()
-        self.page.locator('#toggleDrawer').tap()
-        self.page.locator('#projectChoices button').last.tap()
+        self.key('#focusProjects')
+        self.key('#toggleDrawer')
+        self.key(self.page.locator('#projectChoices button').last)
         expect(self.page.locator('#projectTitle')).to_have_text('Sin clasificar')
         self.page.locator('#closeProjectDialog').tap()
-        self.page.locator('#backToExplore').tap()
-        expect(self.page.locator('#movementHelp')).to_be_visible()
+        self.key('#backToExplore')
+        # Nothing explains the room on screen: no buttons, no cards.
+        self.page.touchscreen.tap(195, 690)
+        expect(self.page.locator('.space-bottom')).to_have_css('opacity', '0')
 
     def test_floor_destination_and_physical_drawer_click(self):
         self.load()
         initial = self.state()['camera']['position']
         self.page.mouse.click(750, 390)
         self.assertNotEqual(self.state()['camera']['position'], initial)
-        self.page.locator('#resetCamera').click()
+        self.key('#resetCamera')
         # Walk closer before clicking a physical part of the drawer outside
         # its HTML label; this exercises the model raycast, not the shortcut.
         self.page.locator('#roomCanvas').evaluate("canvas => {for(let i=0;i<14;i++)canvas.dispatchEvent(new WheelEvent('wheel',{deltaY:-1000,cancelable:true}));}")
         target = self.state()['drawerTarget']
         self.page.mouse.click(target['x'], target['y'])
         self.assertTrue(self.state()['selected'])
-        expect(self.page.locator('#drawerPanel')).to_be_visible()
+        # No card: pressing it again opens it, and once more closes it.
+        expect(self.page.locator('#drawerPanel')).to_have_css('opacity', '0')
+        self.press_drawer('C07_F06')
+        self.wait_state('s.isOpen')
+        self.press_drawer('C07_F06')
+        self.wait_state('!s.isOpen && !s.selected')
 
     def test_entrance_sequence_brakes_in_front_of_archive(self):
         self.page.emulate_media(reduced_motion='no-preference')
@@ -202,7 +219,7 @@ class SpaceChecks(unittest.TestCase):
         expect(self.page.locator('#sceneViewport')).to_have_class(re.compile('is-ready'), timeout=420000)
         expect(self.page.locator('#enterRoom')).to_be_visible()
         self.assertTrue(self.state()['awaitingEnter'])
-        self.hold_sphere(3.4)
+        self.hold_sphere(1.6)
         self.wait_state('s.intro')
         # One reading for everything: each takes seconds on software WebGL,
         # and the entrance runs in real time meanwhile.
@@ -241,7 +258,7 @@ class SpaceChecks(unittest.TestCase):
         expect(self.page.locator('#sceneViewport')).to_have_class(re.compile('is-ready'), timeout=420000)
         expect(self.page.locator('#enterRoom')).to_be_visible()
         self.assertTrue(self.state()['awaitingEnter'])
-        self.hold_sphere(3.4)
+        self.hold_sphere(1.6)
         self.wait_state('s.intro')
         self.assertTrue(self.state()['sound']['created'], 'Holding unlocks the sound')
         # Software WebGL is slow: press the button as soon as it appears.
@@ -265,7 +282,7 @@ class SpaceChecks(unittest.TestCase):
         point = self.page.evaluate("async () => (await import('./scripts/space/app.js')).getRoomState().drawerScreen('C05_F07')")
         self.page.mouse.click(point['x'] - 30, point['y'] + 12)
         self.assertEqual(self.state()['openDrawers'], ['C08_F10'])
-        self.page.locator('#resetCamera').click()
+        self.key('#resetCamera')
         self.assertEqual(self.state()['openDrawers'], [])
 
     def test_ctrl_key_switches_the_lights(self):
@@ -284,21 +301,21 @@ class SpaceChecks(unittest.TestCase):
         self.wait_state('s.lights.on && s.lights.power === 1')
         expect(key).to_have_attribute('aria-pressed', 'false')
 
-    def test_sphere_opens_only_after_three_seconds(self):
+    def test_sphere_opens_only_when_held(self):
         self.page.emulate_media(reduced_motion='no-preference')
         self.page.goto(self.url + '/', wait_until='domcontentloaded', timeout=180000)
         expect(self.page.locator('#enterRoom')).to_be_visible(timeout=420000)
         expect(self.page.locator('#enterRoom')).to_contain_text('Mantener pulsado para abrir')
-        # Released after one second: nothing opens, the sphere calms down.
-        self.hold_sphere(1.0)
+        # Released at once: nothing opens, the sphere calms down.
+        self.hold_sphere(0.4)
         self.page.wait_for_timeout(600)
         state = self.state()
         self.assertTrue(state['awaitingEnter'])
         self.assertFalse(state['entrance']['opened'])
-        # Held with the keyboard for three seconds: it bursts and the room builds.
+        # Held with the keyboard for a moment: it bursts and the room builds.
         self.page.locator('#enterRoom').focus()
         self.page.keyboard.down('Space')
-        self.page.wait_for_timeout(3400)
+        self.page.wait_for_timeout(1600)
         self.page.keyboard.up('Space')
         self.wait_state('s.entrance.opened && s.intro && !s.awaitingEnter')
         expect(self.page.locator('#loadingState')).to_be_hidden()
@@ -429,7 +446,7 @@ class SpaceChecks(unittest.TestCase):
         tag.focus()
         self.page.keyboard.press('Enter')
         expect(self.page.locator('#drawerTitle')).to_have_text('Plantimanía')
-        self.page.locator('#toggleDrawer').click()
+        self.key('#toggleDrawer')
         state = self.state()
         self.assertEqual(state['ivy']['stage'], 1)
         self.assertGreater(state['ivy']['leaves'], 20000)
@@ -441,6 +458,21 @@ class SpaceChecks(unittest.TestCase):
         # the test here instead of opening the Plantimanía site.
         self.wait_state('s.ivy.left')
         expect(self.page.locator('.ivy-veil')).to_have_css('opacity', '1')
+
+    def test_drawer_trembles_and_smoke_follows_the_cursor(self):
+        self.page.emulate_media(reduced_motion='no-preference')
+        self.load('?debug&sinintro&sinparpadeo')
+        # Under the cursor, the figure waits to be pressed.
+        self.page.mouse.move(420, 300)
+        self.page.mouse.move(480, 260, steps=6)
+        self.wait_state('s.smoke > 0')
+        self.wait_state('s.figure.waiting')
+        self.page.evaluate("window.__efedegam.drawers.find((d) => d.id === 'C11_F05') && window.__efedegam.focus('C11_F05')")
+        self.page.wait_for_function('''() => {
+          const d = window.__efedegam.drawers.find((d) => d.id === 'C11_F05');
+          return Math.abs(d.node.position.z - d.closedZ) > 0.001;
+        }''', polling=30, timeout=45000)
+        self.assertEqual(self.state()['openDrawers'], [], 'It trembles, it does not open')
 
     def test_named_drawers_keep_their_names(self):
         self.load()
@@ -454,7 +486,7 @@ class SpaceChecks(unittest.TestCase):
         self.assertEqual(self.state()['selected'], 'C11_F05')
         expect(self.page.locator('#drawerTitle')).to_have_text('El vacío')
         expect(self.page.locator('#drawerCode')).to_have_text('CAJÓN 099')
-        self.page.locator('#toggleDrawer').click()
+        self.key('#toggleDrawer')
         self.assertIn('C11_F05', self.state()['openDrawers'])
         expect(self.page.locator('#projectChoices')).to_be_hidden()
 
@@ -485,10 +517,11 @@ class SpaceChecks(unittest.TestCase):
     def test_animated_focus_completes_and_idle_render_stops(self):
         self.page.emulate_media(reduced_motion='no-preference')
         self.load()
-        self.page.locator('#focusProjects').click()
+        # Not with Enter: during the entrance that key skips it.
+        self.page.locator('#focusProjects').evaluate('b => b.click()')
         self.wait_state('Math.abs(s.camera.position[2] - 1.25) < .0005')
         self.assertAlmostEqual(self.state()['camera']['position'][2], 1.25, places=3)
-        self.page.locator('#toggleDrawer').click()
+        self.key('#toggleDrawer')
         self.wait_state('!s.framePending')
         self.assertFalse(self.state()['framePending'], 'Idle scene must stop scheduling frames')
         self.page.keyboard.press('Escape')

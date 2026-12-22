@@ -2,13 +2,13 @@
  * The entrance: a small sphere of light made of thousands of tiny points
  * moving like atomic particles — a dense nucleus, electrons on great
  * circles in fourteen planes, a fine cloud filling the volume — slowly
- * turning in 3D. Held down, it beats faster and harder; after 3 s it bursts
+ * turning in 3D. Held down, it beats faster and harder; after HOLD seconds it bursts
  * and its points fly out, while the construction wave (reveal.js) is born
  * where it stood: drawer 023.
  *
  * Plain 2D canvas, no dependencies. Time is real time, not frames.
  */
-const HOLD = 3; // seconds to open
+const HOLD = 1.2; // seconds to open
 const BURST = 0.9; // seconds the burst lasts on screen
 
 let seed = 7;
@@ -177,7 +177,7 @@ export function createOrb(canvas, { onOpen, onHold } = {}) {
     const dt = Math.min(0.05, (now - (last || now)) / 1000); // smooth on a slow frame
     last = now;
     if (burstAt < 0) {
-      // While held, the clock decides (not the frames): exactly 3 s.
+      // While held, the clock decides (not the frames): exactly HOLD.
       held = holding ? heldAtPress + (now - pressAt) / 1000 : Math.max(0, held - dt * 1.5);
       if (held >= HOLD) open();
     } else burstAt += dt;
@@ -195,7 +195,7 @@ export function createOrb(canvas, { onOpen, onHold } = {}) {
     }
     if (running) frame = requestAnimationFrame(tick);
   }
-  /** The burst: once, the moment the hold reaches 3 s. */
+  /** The burst: once, the moment the hold reaches HOLD. */
   function open() {
     if (burstAt >= 0) return;
     clearTimeout(timer);
@@ -234,7 +234,7 @@ export function createOrb(canvas, { onOpen, onHold } = {}) {
         holding = true;
         pressAt = now;
         heldAtPress = held;
-        // A timer, not the frames, decides: it opens at exactly 3 s even
+        // A timer, not the frames, decides: it opens at exactly HOLD even
         // if the page draws slowly.
         clearTimeout(timer);
         timer = setTimeout(() => holding && open(), (HOLD - heldAtPress) * 1000);

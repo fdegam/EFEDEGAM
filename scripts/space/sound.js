@@ -16,6 +16,9 @@
  * pointer or key press. The visitor can mute it; the choice is remembered.
  */
 const STORE = "efedegam-sound";
+// Every voice is written very soft (the loudest, near -35 dB): this brings
+// the whole room to the level of any other page. See the limiter below.
+const LOUD = 9;
 
 function readMuted() {
   try {
@@ -46,6 +49,13 @@ export function createSound() {
 
   function build() {
     if (ctx || !AudioContext) return;
+    // iPhone and iPad: sound made by a page is silenced by the mute switch
+    // unless the page says that it plays media. There is a mute key on screen.
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = "playback";
+    } catch {
+      /* not supported */
+    }
     try {
       ctx = new AudioContext();
     } catch {
@@ -53,10 +63,14 @@ export function createSound() {
       return;
     }
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 1;
+    master.gain.value = muted ? 0 : LOUD;
     const out = ctx.createDynamicsCompressor();
-    out.threshold.value = -18;
-    out.ratio.value = 3;
+    // A limiter: loud moments (the burst, sixty tubes at once) never clip.
+    out.threshold.value = -10;
+    out.knee.value = 8;
+    out.ratio.value = 12;
+    out.attack.value = 0.002;
+    out.release.value = 0.18;
     master.connect(out).connect(ctx.destination);
 
     // White noise, reused by every noisy voice.
@@ -69,10 +83,12 @@ export function createSound() {
     hum.gain.value = 0;
     hum.connect(master);
     [
-      [100, 0.5, "sine"],
-      [200, 0.22, "sine"],
-      [300, 0.1, "sine"],
-      [100, 0.05, "sawtooth"],
+      // Small speakers give nothing under 300 Hz: they hear the harmonics.
+      [100, 0.4, "sine"],
+      [200, 0.24, "sine"],
+      [400, 0.09, "sine"],
+      [600, 0.045, "sine"],
+      [100, 0.1, "sawtooth"],
     ].forEach(([f, g, type]) => {
       const o = ctx.createOscillator();
       o.type = type;
@@ -82,7 +98,7 @@ export function createSound() {
       if (type === "sawtooth") {
         const lp = ctx.createBiquadFilter();
         lp.type = "lowpass";
-        lp.frequency.value = 900;
+        lp.frequency.value = 1400;
         o.connect(lp).connect(gain);
       } else o.connect(gain);
       gain.connect(hum);
@@ -91,7 +107,7 @@ export function createSound() {
     const wobble = ctx.createOscillator();
     wobble.frequency.value = 0.31;
     const wobbleDepth = ctx.createGain();
-    wobbleDepth.gain.value = 0.006;
+    wobbleDepth.gain.value = 0.001;
     wobble.connect(wobbleDepth).connect(hum.gain);
     wobble.start();
     hiss = ctx.createGain();
@@ -183,9 +199,9 @@ export function createSound() {
     lastPower = power;
     if (!ctx) return;
     const t = ctx.currentTime;
-    const level = 0.03 * Math.max(0, (power - 0.03) / 0.97);
+    const level = 0.0045 * Math.max(0, (power - 0.03) / 0.97);
     hum.gain.setTargetAtTime(level, t, instant ? 0.01 : 0.06);
-    hiss.gain.setTargetAtTime(level * 0.5, t, instant ? 0.01 : 0.06);
+    hiss.gain.setTargetAtTime(level * 0.8, t, instant ? 0.01 : 0.06);
   }
 
   function unlock() {
@@ -365,7 +381,7 @@ export function createSound() {
       writeMuted(muted);
       if (!ctx && !muted) build();
       if (!ctx) return;
-      master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.08);
+      master.gain.setTargetAtTime(muted ? 0 : LOUD, ctx.currentTime, 0.08);
       if (!muted) ctx.resume().catch(() => {});
     },
     /** Room light level 0.03–1 (lightsState().power). */
@@ -396,7 +412,7 @@ export function createSound() {
       const { o1, o2, gain } = chargeVoice;
       o1.frequency.setTargetAtTime(70 + 190 * k * k, t, 0.05);
       o2.frequency.setTargetAtTime(140 + 520 * k * k, t, 0.05);
-      gain.gain.setTargetAtTime(muted ? 0 : 0.05 * Math.pow(k, 1.4), t, k > 0 ? 0.08 : 0.03);
+      gain.gain.setTargetAtTime(muted ? 0 : 0.016 * Math.pow(k, 1.4), t, k > 0 ? 0.08 : 0.03);
     },
     /** «Sobre mí» opening (a soft rising glint) or closing (falling). */
     about(open) {
@@ -407,6 +423,18 @@ export function createSound() {
         tone(t + d, { freq: f, gain: 0.018 / (1 + i * 0.4), length: 0.5 });
       });
       burst(t, { freq: open ? 5200 : 2600, q: 0.7, gain: 0.025, length: 0.25 });
+    },
+    /** A closed drawer trembling: its runners and the metal front, twice. */
+    rattle() {
+      if (!live()) return;
+      const t = ctx.currentTime;
+      for (const [at, k] of [[0, 1], [0.31, 0.6]])
+        for (let i = 0; i < 6; i++) {
+          const when = t + at + i * 0.036 + Math.random() * 0.008,
+            swell = k * Math.sin(((i + 1) / 7) * Math.PI);
+          burst(when, { freq: 900 + Math.random() * 700, q: 2.2, gain: 0.07 * swell, length: 0.03 });
+          tone(when, { freq: 150 + Math.random() * 30, gain: 0.02 * swell, length: 0.04 });
+        }
     },
     /** The «Ctrl» key: down and up of a mechanical switch. */
     keyClick(down = true) {

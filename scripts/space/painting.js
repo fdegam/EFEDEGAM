@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { FRONT } from "./stage.js";
 import { boneAt, boneLength } from "./figure.js";
+import { SMOKE } from "./smoke.js";
 
 /**
  * A piece of a painting, as a 3D scan, interlaced with the Modulor: the
@@ -117,7 +118,7 @@ function distanceInside(image) {
  * `image` and `relief` are the two pictures of the work; `scale`, its height
  * in metres. Returns { group, update }.
  */
-export function createPainting(work, image, relief, scale, count = 170000) {
+export function createPainting(work, image, relief, scale, count, smoke) {
   const group = new THREE.Group();
   group.name = "Painting";
   const w = scale * work.aspect,
@@ -148,7 +149,7 @@ export function createPainting(work, image, relief, scale, count = 170000) {
   const position = new Float32Array(count * 3),
     from = new Float32Array(count * 3),
     rgb = new Uint8Array(count * 3),
-    seed = new Float32Array(count * 3); // random, stray (1) or not, size
+    seed = new Float32Array(count * 3); // random, how loose (1: a stray point), size
   const eyes = work.eyes ?? [];
   const apart = eyes.length
     ? Math.hypot((eyes[0][0] - eyes[1][0]) * w, (eyes[0][1] - eyes[1][1]) * h)
@@ -212,6 +213,7 @@ export function createPainting(work, image, relief, scale, count = 170000) {
         way = noise(a * 0.3, b * 0.3 + 70) * Math.PI * 4;
       x += Math.cos(way) * off;
       y += Math.sin(way) * off;
+      seed[n * 3 + 1] = (1 - whole) * 0.4;
       d += (Math.random() - 0.5) * (close ? 0.002 : 0.004 + 0.03 * (1 - whole)) * scale;
     }
     position.set([x, y, d], n * 3);
@@ -233,12 +235,15 @@ export function createPainting(work, image, relief, scale, count = 170000) {
   geometry.setAttribute("aSeed", new THREE.BufferAttribute(seed, 3));
   geometry.setDrawRange(0, n);
   const uniforms = {
+    ...smoke.uniforms,
     uReveal: { value: 0 },
     uTime: { value: 0 },
     uDim: { value: 1 },
     uHeight: { value: h },
     uDot: { value: dot },
     uScale: { value: 600 },
+    uTall: { value: 600 },
+    uLoose: { value: eyes.length ? 0.026 : 0.05 }, // metres; a face must stay a face
   };
   const cloud = new THREE.Points(
     geometry,
@@ -246,7 +251,8 @@ export function createPainting(work, image, relief, scale, count = 170000) {
       uniforms,
       vertexShader: /* glsl */ `
         attribute vec3 aFrom, aColor, aSeed;
-        uniform float uReveal, uTime, uHeight, uDot, uScale, uDim;
+        uniform float uReveal, uTime, uHeight, uDot, uScale, uDim, uTall, uLoose;
+        ${SMOKE}
         varying vec3 vColor;
         void main() {
           // Scanned from top to bottom: each point falls into place.
@@ -254,9 +260,13 @@ export function createPainting(work, image, relief, scale, count = 170000) {
           float k = smoothstep(turn, turn + 0.25, uReveal);
           vec3 p = mix(aFrom, position, k);
           float t = uTime * 0.6 + aSeed.x * 6.3;
-          p += aSeed.y * uHeight * 0.012 * vec3(sin(t), cos(t * 1.2), sin(t * 0.8)); // strays float
+          // What is loose floats: the torn edges never rest.
+          vec3 q = position / uHeight * 9.0;
+          p += aSeed.y * uHeight * 0.014 * vec3(sin(t + q.y * 1.4), cos(t * 1.2 + q.x), sin(t * 0.8));
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mv;
+          // Smoke under the cursor; the fine points of the eyes hold on more.
+          waft(gl_Position, aSeed.x, uLoose * (aSeed.z < 1.0 ? 0.45 : 1.0) * (1.0 + aSeed.y) * uScale / uTall / max(0.1, -mv.z));
           float line = smoothstep(0.0, 0.5, k) * (1.0 - smoothstep(0.5, 1.0, k)); // the light passing
           vColor = mix(aColor, vec3(1.0), line * 0.5) * uDim;
           gl_PointSize = k <= 0.0 ? 0.0 : clamp(uDot * aSeed.z * (0.8 + 0.5 * aSeed.x) * uScale / -mv.z, 1.0, 14.0);
@@ -279,14 +289,15 @@ export function createPainting(work, image, relief, scale, count = 170000) {
      * `reveal` 0–1; `power`, the light of the room; `look`, the cursor (−1…1
      * across and up): the scan turns a little with it, and its relief shows.
      */
-    update(dt, { reveal, power, pixels, look }) {
+    update(dt, { reveal, power, pixels, tall, look }) {
       time += dt;
       uniforms.uTime.value = time;
       uniforms.uReveal.value = reveal * 1.05;
       uniforms.uDim.value = 0.4 + 0.6 * power;
       uniforms.uScale.value = pixels;
+      uniforms.uTall.value = tall;
       const k = 1 - Math.exp(-dt * 3);
-      cloud.rotation.y += ((look?.x ?? 0) * 0.42 + Math.sin(time * 0.45) * 0.1 - cloud.rotation.y) * k;
+      cloud.rotation.y += ((look?.x ?? 0) * (eyes.length ? 0.14 : 0.24) + Math.sin(time * 0.45) * 0.07 - cloud.rotation.y) * k;
       // A head hardly nods: the frame cuts it under the nose.
       cloud.rotation.x += (-(look?.y ?? 0) * (eyes.length ? 0.05 : 0.16) + Math.sin(time * 0.33) * 0.03 - cloud.rotation.x) * k;
     },

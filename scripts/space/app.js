@@ -22,6 +22,7 @@ import {
 } from "./reveal.js";
 import { createIvy, PLANTIMANIA_URL } from "./ivy.js";
 import { createFigure, FRONT } from "./figure.js";
+import { createSmoke } from "./smoke.js";
 import { addDrawerLabels } from "./labels.js";
 import { createCeilingGlow } from "./glow.js";
 import { createSound } from "./sound.js";
@@ -73,6 +74,8 @@ const raycaster = new THREE.Raycaster(),
   projected = new THREE.Vector3();
 const hotspot = $("#projectHotspot");
 let folders = null; // kraft folders of drawer 023 (scripts/space/folders.js)
+const smoke = createSmoke(); // the cursor stirs the clouds of points
+let hoveredBone = null; // the part of the figure under the cursor
 let figure = null; // a person made of light points, at the centre (scripts/space/figure.js)
 let aboutOpen = false; // seen up close: a part of the Modulor, with a painting
 let part = null; // what is on stage: { zone, work, painting, sphere, amount, reveal… }
@@ -93,7 +96,7 @@ const FIGURE_AT = new THREE.Vector3(0, 0, 3.35); // centre of the room
 /* every drawer is pulled out, so any drawer can move without breaking  */
 /* the batch.                                                           */
 /* ------------------------------------------------------------------ */
-const drawers = []; // { id, node, index, closedZ, offset, target, motion, special }
+const drawers = []; // { id, node, index, closedX, closedZ, offset, target, motion, special }
 const drawerById = new Map();
 let offsetData,
   offsetTexture,
@@ -110,6 +113,45 @@ function setOffset(d, value) {
   d.node.position.z = d.closedZ + value;
   offsetData[d.index] = value;
   offsetTexture.needsUpdate = true;
+}
+/*
+ * A drawer that can be opened says so by itself: it trembles, as if
+ * something pushed from inside, once the camera is in front of it and every
+ * few seconds until it is pressed.
+ */
+const TREMBLE = { length: 620, every: 3800 };
+let trembleTimer = 0,
+  trembling = null; // { d, start }
+function tremble(d, after = 250) {
+  clearTimeout(trembleTimer);
+  if (!d || reduced.matches) return;
+  trembleTimer = setTimeout(() => {
+    if (selected !== d || isOpen(d) || d.active || projectDialog.open) return;
+    if (!journey) {
+      trembling = { d, start: performance.now() };
+      sound.rattle();
+      invalidate();
+    }
+    tremble(d, journey ? 200 : TREMBLE.every);
+  }, after);
+}
+/** One step of the tremble; true while it lasts. */
+function stepTremble(time) {
+  if (!trembling) return false;
+  const { d, start } = trembling;
+  const t = Math.max(0, time - start) / TREMBLE.length;
+  const still = t >= 1 || d.active;
+  // Two pushes, the second weaker.
+  const push = still ? 0 : t < 0.5 ? Math.sin(t * 2 * Math.PI) : 0.6 * Math.sin((t - 0.5) * 2 * Math.PI);
+  const x = 0.0042 * push * Math.sin((time - start) * 0.095),
+    z = 0.013 * push * (0.75 + 0.25 * Math.sin((time - start) * 0.12));
+  d.node.position.x = d.closedX + x;
+  d.node.position.z = d.closedZ + d.offset + z;
+  offsetData[d.index] = d.offset + z;
+  offsetData[d.index + drawers.length] = x;
+  offsetTexture.needsUpdate = true;
+  if (still) trembling = null;
+  return !still;
 }
 /*
  * Drawers run on ball-bearing slides: a hand pulls them along a smooth
@@ -272,7 +314,19 @@ function setSelected(d) {
   updatePanel();
   invalidate();
 }
-function focusDrawer(d) {
+/** The view into an open drawer: from above, to see and press its folders. */
+function lookInto(d) {
+  const at = d.node.getWorldPosition(new THREE.Vector3());
+  at.z += config.drawerTravel * 0.5 - d.offset;
+  const phone = innerWidth <= 760;
+  const position = at.clone().add(new THREE.Vector3(0, phone ? 0.78 : 0.56, phone ? 0.74 : 0.6));
+  const quaternion = new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().lookAt(position, at, camera.up),
+  );
+  travelTo({ position, quaternion }, 1100);
+}
+/** `keys`: it was reached with the keyboard, which goes on to its buttons. */
+function focusDrawer(d, { keys = true } = {}) {
   if (!ready || projectDialog.open || intro) return;
   if (aboutOpen) closeAbout({ restore: false });
   if (!selected) returnPose = pose();
@@ -291,9 +345,10 @@ function focusDrawer(d) {
     new THREE.Matrix4().lookAt(position, lookTarget, camera.up),
   );
   travelTo({ position, quaternion: target });
-  $("#toggleDrawer").focus({ preventScroll: true });
+  if (keys) $("#toggleDrawer").focus({ preventScroll: true });
+  tremble(isOpen(d) ? null : d);
   announce(
-    `Cajón «${d.special.name}» seleccionado. Puedes abrirlo con el botón Abrir cajón.`,
+    `Cajón «${d.special.name}» seleccionado. Púlsalo para ${isOpen(d) ? "cerrarlo" : "abrirlo"}.`,
   );
 }
 const focusProjects = () => focusDrawer(projectDrawer);
@@ -329,6 +384,8 @@ function setSelectedDrawer(open) {
   if (!ready || !selected) return;
   toggleDrawer(selected, open);
   updatePanel();
+  clearTimeout(trembleTimer);
+  if (open && selected === projectDrawer) lookInto(selected);
   // The bust's drawer: the camera eases a little backwards as it opens, so
   // the bust has room to rise out of it.
   if (open && selected.id === BUST_DRAWER) {
@@ -467,14 +524,21 @@ function tap(clientX, clientY) {
     return closeAbout(); // a tap beside the text goes back
   }
   if (hit?.kind === "figure") return openPart(hit.bone?.zone ?? "cabeza", hit.bone?.name);
+  // Pressing beside the archive steps back from the drawer.
+  if (selected && !hit) return backToExplore();
   if (hit?.kind === "folder") openProject(hit.index);
   else if (hit?.kind === "drawer") {
     const d = hit.drawer;
     if (d.special) {
       if (selected === d && d.special.kind === "plant" && ivy?.stage === 1)
         invadeRoom();
-      else if (selected === d) setSelectedDrawer(!isOpen(d));
-      else focusDrawer(d);
+      else if (selected === d) {
+        const open = !isOpen(d);
+        setSelectedDrawer(open);
+        // Closed: back to where the visitor was, with nothing else to press.
+        if (!open)
+          setTimeout(() => selected === d && !isOpen(d) && !journey && backToExplore(), reduced.matches ? 0 : 750);
+      } else focusDrawer(d, { keys: false });
     } else {
       const open = toggleDrawer(d);
       announce(
@@ -503,7 +567,8 @@ function tap(clientX, clientY) {
 function hover(x, y) {
   if (intro) return;
   const hit = pick(x, y);
-  figure?.setPointer(raycaster.ray);
+  smoke.setPointer((pointer.x + 1) / 2, (pointer.y + 1) / 2);
+  hoveredBone = hit?.kind === "figure" && !aboutOpen ? hit.bone : null;
   cameraWall?.setPointer(raycaster.ray, "mouse");
   folders?.setHovered(hit?.kind === "folder" ? hit.index : -1);
   invalidate();
@@ -756,6 +821,7 @@ function renderFrame(time) {
       d.knock = 0;
     }
   }
+  if (stepTremble(time)) drawerMoving = true;
   if (ivy && ivy.update(time)) drawerMoving = true;
   // The light switch: tubes going out (or coming on) one by one.
   if ((!reveal || reveal.finished) && lightsChanging)
@@ -763,7 +829,9 @@ function renderFrame(time) {
   if (lightsChanging) drawerMoving = true;
   if (figure) {
     const state = revealState();
+    const stirred = smoke.update(reduced.matches ? 0 : dt, { aspect: camera.aspect, calm: moving || Boolean(journey) });
     const animating = figure.update(dt, {
+      hovered: aboutOpen || intro ? null : hoveredBone,
       camera,
       viewportHeight: renderer.domElement.height,
       assemble: intro?.assemble ?? 1,
@@ -787,7 +855,7 @@ function renderFrame(time) {
         camera.matrixWorldInverse,
       ),
     );
-    if (animating && figureFrustum.intersectsBox(figure.bounds))
+    if ((animating || stirred) && figureFrustum.intersectsBox(figure.bounds))
       drawerMoving = true;
   }
   // The bust rises out of its drawer, floats and hops while it is open.
@@ -824,7 +892,7 @@ function renderFrame(time) {
     figureNear: figure
       ? Math.max(0, 1 - (camera.position.distanceTo(FIGURE_AT) - 0.6) / 5)
       : 0,
-    stir: figure?.stir ?? 0,
+    stir: smoke.stir,
     servo: cameraWall?.state.speed ?? 0,
   });
   room.updateMatrixWorld(true);
@@ -1098,11 +1166,12 @@ function batchDrawers(lightmap) {
       mesh.visible = false;
     });
   });
-  offsetData = new Float32Array(drawers.length);
+  // Two rows: how far out each drawer is, and how far aside (its tremble).
+  offsetData = new Float32Array(drawers.length * 2);
   offsetTexture = new THREE.DataTexture(
     offsetData,
     drawers.length,
-    1,
+    2,
     THREE.RedFormat,
     THREE.FloatType,
   );
@@ -1124,7 +1193,7 @@ function batchDrawers(lightmap) {
         )
         .replace(
           "#include <begin_vertex>",
-          "#include <begin_vertex>\ntransformed.z += texelFetch(drawerOffsets, ivec2(int(drawerId + 0.5), 0), 0).r;",
+          "#include <begin_vertex>\ntransformed.z += texelFetch(drawerOffsets, ivec2(int(drawerId + 0.5), 0), 0).r;\ntransformed.x += texelFetch(drawerOffsets, ivec2(int(drawerId + 0.5), 1), 0).r;",
         );
     });
     const mesh = new THREE.Mesh(geometry, m);
@@ -1219,6 +1288,7 @@ async function start() {
       const [c, f] = d.id.split("_").map((part) => Number(part.slice(1)));
       Object.assign(d, {
         index,
+        closedX: d.node.position.x,
         closedZ: d.node.position.z,
         offset: 0,
         target: 0,
@@ -1245,7 +1315,7 @@ async function start() {
       ivy = createIvy(scene, plantDrawer, sharedUniforms, {
         onGreen: leaveForPlantimania,
       });
-    figure = createFigure(FIGURE_AT, (await figurePoints) ?? undefined);
+    figure = createFigure(FIGURE_AT, (await figurePoints) ?? undefined, smoke);
     figure.object.layers.set(FRONT); // sharp in front of the stage
     camera.layers.enable(FRONT);
     scene.add(figure.object, figure.shadow, figure.pool);
@@ -1288,6 +1358,8 @@ async function start() {
           setSelectedDrawer(open);
           return true;
         },
+        /** Go to a named drawer, as if pressed (debug only). */
+        focus: (id) => focusDrawer(drawerById.get(id), { keys: false }),
         /** Bring a part of the Modulor on stage, e.g. `part("mano", "handR")` (debug only). */
         part: (zone, bone, work) => openPart(zone, bone, work),
         /** Make a tube fail now, e.g. `flicker([0])` (debug only). */
@@ -1376,7 +1448,7 @@ function openRoom() {
 /**
  * «Mantener pulsado para abrir»: at 100 % the loader shows a sphere of
  * light (scripts/space/orb.js) exactly where drawer 023 will appear. Held
- * for 3 s — mouse, finger, Space or Enter — it beats ever harder, bursts,
+ * for a moment (HOLD in orb.js) — mouse, finger, Space or Enter — it beats ever harder, bursts,
  * and the construction wave is born there. The first press also unlocks
  * the sound (browsers only allow it after a gesture).
  */
@@ -1426,7 +1498,7 @@ function awaitEnter() {
   placeOrb();
   // No automatic focus (it would underline the label): Space and Enter work
   // anywhere, and Tab reaches the button.
-  announce("Sala preparada. Mantén pulsado tres segundos para abrir.");
+  announce("Sala preparada. Mantén pulsado un momento para abrir.");
   const press = (event) => {
     if (event.type === "keydown") {
       if (event.repeat || !(event.code === "Space" || event.key === "Enter")) return;
@@ -1646,7 +1718,7 @@ function openPart(zone, boneName = null, workId = null) {
   Promise.all([image(work.src), image(work.relief)])
     .then(([picture, relief]) => {
       if (part !== mine || mine.closing) return;
-      mine.painting = createPainting(work, picture, relief, scale, phone ? 95000 : 170000);
+      mine.painting = createPainting(work, picture, relief, scale, phone ? 95000 : 170000, smoke);
       mine.painting.group.position.copy(origin);
       root.add(mine.painting.group);
       invalidate();
@@ -1718,7 +1790,7 @@ function updatePart(dt, power) {
   if (p.sphere) p.show = toward(p.show, open ? (p.age > 0.9 ? 1 : 0) : 0, open ? 1.3 : 0.6);
   const { width, height } = renderer.domElement;
   const pixels = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-  p.painting?.update(reduced.matches ? 0 : dt, { reveal: p.reveal, power, pixels, look: pointer });
+  p.painting?.update(reduced.matches ? 0 : dt, { reveal: p.reveal, power, pixels, tall: height, look: pointer });
   p.sphere?.update(dt, { show: p.show, power, reduced: reduced.matches, width, height });
   if (p.closing && p.amount <= 0 && p.reveal <= 0 && p.show <= 0) {
     endPart();
@@ -1857,7 +1929,6 @@ function toggleLights() {
   document.body.classList.toggle("lights-off", !on);
   const label = on ? "Apagar las luces" : "Encender las luces";
   lightSwitch.setAttribute("aria-label", label);
-  lightSwitch.title = `${label} (Ctrl)`;
   announce(
     on
       ? "Luces encendidas."
@@ -1914,7 +1985,6 @@ function showSound() {
   soundSwitch.setAttribute("aria-pressed", String(muted));
   const label = muted ? "Activar el sonido" : "Silenciar el sonido";
   soundSwitch.setAttribute("aria-label", label);
-  soundSwitch.title = `${label} (M)`;
 }
 function toggleSound() {
   sound.setMuted(!sound.muted);
@@ -1970,13 +2040,17 @@ addEventListener("keyup", (event) => {
   if (ctrlArmed) toggleLights();
   ctrlArmed = false;
 });
+// The outline around the room is for the keyboard only.
+addEventListener("keydown", (e) => e.key === "Tab" && document.body.classList.add("using-keys"), true);
+addEventListener("pointerdown", () => document.body.classList.remove("using-keys"), true);
 addEventListener("blur", () => {
   ctrlArmed = false;
   lightSwitch.classList.remove("is-down");
 });
 addEventListener("resize", resize);
 canvas.addEventListener("pointerleave", () => {
-  figure?.setPointer(null);
+  smoke.setPointer(null);
+  hoveredBone = null;
   invalidate();
 });
 addEventListener("blur", () => {
@@ -2061,12 +2135,14 @@ export function getRoomState() {
           closing: part.closing,
         }
       : null,
+    smoke: smoke.active ? 1 : 0,
     figure: figure
       ? {
           points: figure.object.geometry.attributes.position.count,
           inScene: Boolean(figure.object.parent),
           position: FIGURE_AT.toArray(),
           angle: figure.angle,
+          waiting: figure.waiting,
         }
       : null,
     wallTitle: wallTitle

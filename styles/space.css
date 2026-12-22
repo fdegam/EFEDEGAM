@@ -1282,3 +1282,15 @@ body.part-open .drawer-panel {
     transition: none;
   }
 }
+
+/* The room explains itself: a drawer trembles, what can be pressed changes
+   the cursor. These buttons are for the keyboard and screen readers, and
+   show only while the keyboard is on them. */
+.space-bottom:not(:has(:focus-visible)),
+.drawer-panel:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}
+body:not(.using-keys) #roomCanvas:focus-visible {
+  outline: none;
+}
