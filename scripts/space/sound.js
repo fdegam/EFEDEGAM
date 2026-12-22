@@ -424,6 +424,24 @@ export function createSound() {
       });
       burst(t, { freq: open ? 5200 : 2600, q: 0.7, gain: 0.025, length: 0.25 });
     },
+    /** The heart of the sphere: two beats, the burst `after` seconds, the
+        rays running out and the views taking their places. */
+    heart(after) {
+      if (!live()) return;
+      const t = ctx.currentTime,
+        b = t + after;
+      tone(b - 0.62, { freq: 92, gain: 0.03, length: 0.14 });
+      tone(b - 0.32, { freq: 104, gain: 0.045, length: 0.16 });
+      tone(b - 0.62, { freq: 420, gain: 0.006, length: 0.1 });
+      tone(b - 0.32, { freq: 470, gain: 0.01, length: 0.1 });
+      tone(b, { freq: 58, gain: 0.09, length: 0.7 });
+      burst(b, { freq: 900, q: 0.5, gain: 0.07, length: 0.35 });
+      for (let i = 0; i < 26; i++)
+        tone(b + Math.pow(Math.random(), 1.8) * 0.7, { freq: 2200 + Math.random() * 5200, gain: 0.003 + Math.random() * 0.006, length: 0.05 + Math.random() * 0.16 });
+      [659, 880, 1175].forEach((freq, i) => tone(b + 0.18 + i * 0.16, { freq, gain: 0.009, length: 1.1, type: "triangle" }));
+      for (let i = 0; i < 20; i++)
+        burst(b + 1 + (i / 20) * 0.95 + Math.random() * 0.03, { freq: 2600 + Math.random() * 1600, q: 3, gain: 0.014, length: 0.02 });
+    },
     /** A closed drawer trembling: its runners and the metal front, twice. */
     rattle() {
       if (!live()) return;

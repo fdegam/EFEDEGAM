@@ -1789,7 +1789,14 @@ function updatePart(dt, power) {
   const open = !p.closing;
   p.amount = toward(p.amount, open && p.age > 0.25 ? 1 : p.closing ? 0 : p.amount, 0.9);
   if (p.painting) p.reveal = toward(p.reveal, open ? (p.age > 0.7 ? 1 : 0) : 0, open ? 1.9 : 0.8);
-  if (p.sphere) p.show = toward(p.show, open ? (p.age > 0.9 ? 1 : 0) : 0, open ? 1.3 : 0.6);
+  if (p.sphere) {
+    p.show = toward(p.show, open && p.age > 0.75 ? 1 : 0, open ? kit.BORN : 0.75);
+    // The particle beats as it appears, then bursts: heard as it is seen.
+    if (open && !p.heard && p.show > 0) {
+      p.heard = true;
+      if (!reduced.matches) sound.heart(p.sphere.burst);
+    }
+  }
   const { width, height } = renderer.domElement;
   const pixels = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
   p.painting?.update(reduced.matches ? 0 : dt, { reveal: p.reveal, power, pixels, tall: height, look: pointer });
