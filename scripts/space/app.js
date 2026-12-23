@@ -21,6 +21,7 @@ import {
   sharedUniforms,
 } from "./reveal.js";
 import { BURN_STEPS, createIvy, PLANTIMANIA_URL } from "./ivy.js";
+import { prerender, warm } from "./departure.js";
 import { createFigure, FRONT } from "./figure.js";
 import { createSmoke } from "./smoke.js";
 import { addDrawerLabels } from "./labels.js";
@@ -85,6 +86,7 @@ let bustObject = null; // the iridescent bust that rises out of drawer C11_F05 (
 const BUST_DRAWER = "C11_F05"; // «El vacío» // security cameras on the entrance wall (scripts/space/cameras.js)
 let ivy = null; // PLANTIMANÍA (scripts/space/ivy.js)
 let pages = null; // ACERVO (scripts/space/pages.js), asked for when it is near
+let gone = false; // leaving for another page
 let ivyLeft = false; // tests: reached the green, stayed here (?sinsalida)
 let labelCount = 0; // stickers and name cards on the named drawers
 let wallTitle = null; // EFEDEGAM written across the archive, behind the figure
@@ -118,20 +120,16 @@ function setOffset(d, value) {
 /*
  * A drawer that can be opened says so by itself: it trembles, as if
  * something pushed from inside, once the camera is in front of it and every
- * few seconds until it is pressed. ACERVO, open and with its pages in the
- * air, trembles again: pressed once more, it leads to the library.
+ * few seconds until it is pressed.
  */
 const TREMBLE = { length: 620, every: 3800 };
-const inviting = (d) => d?.special?.kind === "pages" && isOpen(d) && pages?.stage === 1 && !pages.closing;
 let trembleTimer = 0,
   trembling = null; // { d, start }
 function tremble(d, after = 250) {
   clearTimeout(trembleTimer);
   if (!d || reduced.matches) return;
   trembleTimer = setTimeout(() => {
-    const again = inviting(d);
-    if (!again && (selected !== d || isOpen(d) || d.active || projectDialog.open)) return;
-    if (again && (aboutOpen || d.active || projectDialog.open)) return tremble(d, 600); // it waits
+    if (selected !== d || isOpen(d) || d.active || projectDialog.open) return;
     if (!journey) {
       trembling = { d, start: performance.now() };
       sound.rattle();
@@ -148,12 +146,9 @@ function stepTremble(time) {
   const still = t >= 1 || d.active;
   // Two pushes, the second weaker.
   const push = still ? 0 : t < 0.5 ? Math.sin(t * 2 * Math.PI) : 0.6 * Math.sin((t - 0.5) * 2 * Math.PI);
-  // Open, it is seen from farther and among flying pages: it shakes wider,
-  // and is tugged inwards.
   const beat = time - start;
-  const [x, z] = isOpen(d)
-    ? [0.022 * push * Math.sin(beat * 0.075), -0.075 * Math.abs(push) * (0.6 + 0.4 * Math.sin(beat * 0.09))]
-    : [0.0042 * push * Math.sin(beat * 0.095), 0.013 * push * (0.75 + 0.25 * Math.sin(beat * 0.12))];
+  const x = 0.0042 * push * Math.sin(beat * 0.095),
+    z = 0.013 * push * (0.75 + 0.25 * Math.sin(beat * 0.12));
   d.node.position.x = d.closedX + x;
   d.node.position.z = d.closedZ + d.offset + z;
   offsetData[d.index] = d.offset + z;
@@ -163,10 +158,11 @@ function stepTremble(time) {
   return !still;
 }
 /*
- * ACERVO, second press: something big and heavy is coming. For a second the
- * whole archive shakes, harder and harder; then it bursts (stormPages).
+ * ACERVO, after the first pages: something big and heavy is coming. The whole
+ * archive shakes, harder and harder, its drawers sliding open and slamming
+ * shut; then it bursts (stormPages).
  */
-const RUMBLE = 1000; // ms
+const RUMBLE = 2200; // ms
 let rumbling = null; // { start }
 /** One step of the rumble; true while it lasts. */
 function stepRumble(time) {
@@ -206,7 +202,7 @@ const SLIDE = {
   zetaClose: 1,
 };
 const smootherstep = (t) => t * t * t * (t * (6 * t - 15) + 10);
-function animateDrawer(d, target) {
+function animateDrawer(d, target, haste = 1) {
   d.target = target;
   if (reduced.matches) {
     setOffset(d, target);
@@ -224,7 +220,7 @@ function animateDrawer(d, target) {
       from: d.lead,
       to: target,
       start: performance.now(),
-      duration: base * (0.55 + 0.45 * share) * 1000,
+      duration: (base * (0.55 + 0.45 * share) * 1000) / haste,
     };
     d.active = true;
   }
@@ -279,7 +275,7 @@ function announce(text) {
   status.textContent = text;
 }
 function invalidate() {
-  if (!frame && ready && !document.hidden && !failed)
+  if (!frame && ready && !gone && !document.hidden && !failed)
     frame = requestAnimationFrame(renderFrame);
 }
 function pose() {
@@ -335,12 +331,12 @@ function updatePanel() {
       : "Abre el cajón para descubrir las carpetas del archivo."
     : plantKind
       ? open
-        ? "La enredadera se escapa. Vuelve a pulsar el cajón para dejarla crecer."
-        : "Abre el cajón: algo crece dentro."
+        ? "La enredadera se escapa. Al final se abre Plantimanía."
+        : "Abre el cajón: algo crece dentro y lleva a Plantimanía."
       : pagesKind
         ? open
-          ? "Las hojas se escapan. Vuelve a pulsar el cajón para entrar en la biblioteca."
-          : "Abre el cajón: guarda una biblioteca."
+          ? "Las hojas se escapan. Al final se abre la biblioteca."
+          : "Abre el cajón: lleva a la biblioteca."
       : open
         ? `«${d.special.name}» todavía no tiene su contenido en el archivo.`
         : "Abre el cajón para ver qué guarda.";
@@ -372,6 +368,7 @@ function lookInto(d) {
 function focusDrawer(d, { keys = true } = {}) {
   if (!ready || projectDialog.open || intro) return;
   if (aboutOpen) closeAbout({ restore: false });
+  callOff(d);
   if (!selected) returnPose = pose();
   setSelected(d);
   if (d.special.kind === "pages") loadPages();
@@ -392,7 +389,7 @@ function focusDrawer(d, { keys = true } = {}) {
   );
   travelTo({ position, quaternion: target });
   if (keys) $("#toggleDrawer").focus({ preventScroll: true });
-  tremble(isOpen(d) && !inviting(d) ? null : d, inviting(d) ? 1200 : undefined);
+  tremble(isOpen(d) ? null : d);
   announce(
     `Cajón «${d.special.name}» seleccionado. Púlsalo para ${isOpen(d) ? "cerrarlo" : "abrirlo"}.`,
   );
@@ -400,6 +397,7 @@ function focusDrawer(d, { keys = true } = {}) {
 const focusProjects = () => focusDrawer(projectDrawer);
 function backToExplore({ restore = true } = {}) {
   if (!ready) return;
+  callOff();
   setSelected(null);
   if (restore && returnPose) travelTo(returnPose);
   else journey = null;
@@ -418,8 +416,7 @@ function userInput() {
 }
 function resetCamera() {
   if (!ready || leaving()) return;
-  if (ivy?.stage === 1) ivy.retreat(performance.now());
-  pages?.retreat(performance.now());
+  callOff();
   setSelected(null);
   returnPose = null;
   drawers.forEach((d) => isOpen(d) && toggleDrawer(d, false));
@@ -447,12 +444,15 @@ function setSelectedDrawer(open) {
   }
   const projectsKind = selected.special?.kind === "projects";
   if (selected.special?.kind === "plant" && ivy) {
-    if (open) ivy.grow(performance.now(), reduced.matches);
-    else ivy.retreat(performance.now());
+    if (open) {
+      ivy.grow(performance.now(), reduced.matches);
+      warm(PLANTIMANIA_URL);
+      goOn(selected, 3400, invadeRoom); // still climbing: it never stops
+    } else ivy.retreat(performance.now());
     invalidate();
     announce(
       open
-        ? "Plantimanía: una enredadera dibujada a línea sale del cajón y trepa por los cajones vecinos. Vuelve a pulsar el cajón para dejarla crecer."
+        ? "Plantimanía: una enredadera dibujada a línea sale del cajón y trepa por los cajones vecinos. Después toma la sala y se abre Plantimanía. Para quedarte, cierra el cajón."
         : "Cajón cerrado. La enredadera vuelve a su sitio.",
     );
     return;
@@ -463,7 +463,7 @@ function setSelectedDrawer(open) {
     invalidate();
     announce(
       open
-        ? "Acervo: salen disparadas hojas arrancadas de un libro. Vuelve a pulsar el cajón para entrar en la biblioteca."
+        ? "Acervo: salen disparadas hojas arrancadas de un libro. Después tiembla todo el archivo y se abre la biblioteca. Para quedarte, cierra el cajón."
         : "Cajón cerrado. Las hojas vuelven a su sitio.",
     );
     return;
@@ -493,12 +493,31 @@ const loadPages = () =>
       return renderer.compileAsync(pages.group, camera, scene).catch(() => {});
     })
     .catch(() => (pagesRequest = null)));
-/** First press on the open… bang: the visitor steps back, the archive shakes. */
+/*
+ * ACERVO and PLANTIMANÍA need one press only: once open, they go on by
+ * themselves to the end. Closing the drawer, stepping back or choosing
+ * something else before that calls it off.
+ */
+let nextTimer = 0;
+function goOn(d, after, next) {
+  clearTimeout(nextTimer);
+  // Without animations there is time to read where it leads.
+  nextTimer = setTimeout(() => isOpen(d) && !leaving() && next(d), reduced.matches ? 5000 : after);
+}
+const leads = (d) => d.special?.kind === "pages" || d.special?.kind === "plant";
+function callOff(except = null) {
+  if (leaving()) return;
+  for (const d of drawers) if (d !== except && leads(d) && isOpen(d)) toggleDrawer(d, false);
+  if (except?.special.kind !== "plant") ivy?.retreat(performance.now());
+  if (except?.special.kind !== "pages") pages?.retreat(performance.now());
+}
+/** It opens and… bang: the visitor steps back, the archive shakes. */
 function blowPages(d) {
   loadPages().then(() => {
     if (!pages || !isOpen(d) || (pages.stage && !pages.closing)) return;
     pages.blow(performance.now(), reduced.matches);
-    tremble(d, 2400); // after the last shock: «press me again»
+    warm($("#drawerLink").href);
+    goOn(d, 1700, stormPages); // the first pages are still in the air
     if (!reduced.matches) {
       sound.pages(false);
       setTimeout(() => quake(d, 1), 90);
@@ -525,10 +544,11 @@ function quake(d, force) {
     }, far * 110);
   }
 }
-/** Second press: it all rumbles, the pages burst out, the library opens. */
+/** Then it all rumbles, the pages burst out, the library opens. */
 function stormPages(d) {
-  if (!inviting(d)) return;
+  if (pages?.stage !== 1 || pages.closing) return;
   clearTimeout(trembleTimer);
+  prepareToLeave($("#drawerLink").href, 300);
   const now = performance.now(),
     calm = reduced.matches;
   // Every drawer gives way, in a wave from this one and a little at random.
@@ -552,6 +572,17 @@ function stormPages(d) {
     trembling = null;
     rumbling = { start: now };
     sound.rumble(RUMBLE / 1000);
+    // Something pushes them from inside: they slide open and slam shut, more
+    // of them and farther out as it comes. All are shut again for the burst.
+    for (const one of order) {
+      if (one.special) continue;
+      for (let at = 100 + Math.random() * 900; at < RUMBLE - 720; at += 740 + Math.random() * 350) {
+        const swell = at / RUMBLE;
+        if (Math.random() > 0.45 + swell) continue;
+        setTimeout(() => animateDrawer(one, config.drawerTravel * (0.35 + Math.random() * (0.25 + 0.55 * swell)), 1.7), at);
+        setTimeout(() => animateDrawer(one, 0, 2), at + 380);
+      }
+    }
     order.forEach((one, i) =>
       setTimeout(() => {
         // The named ones only jump: their contents (the bust…) stay inside.
@@ -576,10 +607,11 @@ function stormPages(d) {
 /** Whether the room is being left: nothing else can be pressed. */
 const leaving = () => ivy?.stage >= 2 || pages?.stage >= 2;
 
-/** PLANTIMANÍA, second press: the ivy takes the room, then the camera. */
+/** PLANTIMANÍA, after the first shoots: the ivy takes the room, then the camera. */
 function invadeRoom() {
   if (!ivy || ivy.stage !== 1) return;
   ivy.invade(performance.now(), reduced.matches);
+  prepareToLeave(PLANTIMANIA_URL, 3500); // once the camera has stepped back
   setSelected(null);
   returnPose = null;
   navigation.setEnabled(false);
@@ -605,7 +637,14 @@ function leaveFor(url) {
     ivyLeft = true; // tests: stay on the green
     return;
   }
+  gone = true; // the room stops drawing: the computer is for the next page
   location.assign(url);
+}
+/** The next page gets ready behind the animation. */
+function prepareToLeave(url, delay) {
+  if (new URLSearchParams(location.search).has("sinsalida")) return;
+  warm(url);
+  setTimeout(() => prerender(url), reduced.matches ? 0 : delay);
 }
 
 /* ------------------------------------------------------------------ */
@@ -690,10 +729,8 @@ function tap(clientX, clientY) {
   else if (hit?.kind === "drawer") {
     const d = hit.drawer;
     if (d.special) {
-      if (selected === d && d.special.kind === "plant" && ivy?.stage === 1)
-        invadeRoom();
-      else if (inviting(d)) stormPages(d); // even after looking around
-      else if (selected === d) {
+      if (leads(d) && isOpen(d) && (ivy?.stage === 1 || pages?.stage === 1)) return; // on its way
+      if (selected === d) {
         const open = !isOpen(d);
         setSelectedDrawer(open);
         // Closed: back to where the visitor was, with nothing else to press.
@@ -954,7 +991,7 @@ function setWallTitle(opacity) {
 /* ------------------------------------------------------------------ */
 function renderFrame(time) {
   frame = 0;
-  if (!ready || failed || document.hidden) return;
+  if (!ready || failed || gone || document.hidden) return;
   const dt = Math.min((time - (lastTime || time)) / 1000, 0.1);
   lastTime = time;
   let moving = false;
@@ -1855,6 +1892,7 @@ function openPart(zone, boneName = null, workId = null) {
   const { apps, createAppsSphere, createPainting, createStage, poseFor } = kit;
   const work = kit.paintings.find((w) => w.id === workId) ?? chooseWork(zone);
   if (!work) return;
+  callOff();
   if (part) endPart();
   lastWork[zone] = work.id;
   if (selected) setSelected(null);
@@ -2104,7 +2142,7 @@ addEventListener("keydown", (event) => {
   } else if (event.key === "Escape" && aboutOpen) {
     event.preventDefault();
     closeAbout();
-  } else if (event.key === "Escape" && !projectDialog.open && selected) {
+  } else if (event.key === "Escape" && !projectDialog.open && (selected || drawers.some((d) => leads(d) && isOpen(d)))) {
     event.preventDefault();
     backToExplore();
   }
@@ -2330,7 +2368,7 @@ export function getRoomState() {
       running: sound.running,
     },
     keys: keys3d?.state ?? null, // how far down each key is, 0-1
-    pages: pages ? { stage: pages.stage, count: pages.count, inviting: drawers.some(inviting), rumbling: Boolean(rumbling), left: ivyLeft } : null,
+    pages: pages ? { stage: pages.stage, count: pages.count, rumbling: Boolean(rumbling), left: ivyLeft } : null,
     ivy: ivy ? { stage: ivy.stage, strokes: ivy.strokes, left: ivyLeft } : null,
     labels: labelCount,
     building: Boolean(reveal && !reveal.finished),

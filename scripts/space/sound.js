@@ -527,7 +527,7 @@ export function createSound() {
         burst(t + at, { freq: 90 + 60 * k, q: 0.7, gain: 0.05 + 0.13 * k * k, length: 0.16, type: "lowpass" });
       }
       // Metal fronts knocking on their frames, ever more of them.
-      for (let i = 0; i < 90; i++) {
+      for (let i = 0; i < 90 * length; i++) {
         const k = Math.sqrt(Math.random());
         burst(t + k * (length + 0.1), { freq: 700 + Math.random() * 1500, q: 2, gain: 0.07 * k * k * Math.random(), length: 0.03 });
       }

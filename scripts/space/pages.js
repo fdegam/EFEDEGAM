@@ -15,12 +15,12 @@ import { TALE, ENDING, MORAL } from "./tale.js";
  * on the way, so it costs nothing once they lie still.
  */
 export const LIBRARY_URL = apps.list.find((app) => app.id === "biblioteca").url;
-const BLAST = 460; // pages of the first press
-const STORM = 1700; // more pages of the second
+const BLAST = 460; // the first pages
+const STORM = 1700; // more pages, from every drawer
 const SLAP = 170; // of those, the ones that end up covering the view
 const SETTLED = 11; // seconds until the last one of the blast lies still
 const VEIL = [3.0, 3.6], // seconds of the storm: the view turns to paper…
-  LEAVE = 3.75; // …and the library opens
+  LEAVE = 3.62; // …and the library opens
 
 let r = 23;
 const rand = () => (r = (r * 16807) % 2147483647) / 2147483647;
@@ -373,7 +373,7 @@ export function createPages(scene, drawer, uniforms, { bounds, travel, onLeave }
       group.visible = true;
     },
     /**
-     * It was pressed again.
+     * The rest, from every drawer.
      * @param places  where they burst from, in the order they give way
      * @param wait    ms of rumble before the first one
      */

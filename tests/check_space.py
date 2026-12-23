@@ -219,15 +219,23 @@ class SpaceChecks(unittest.TestCase):
         expect(self.page.locator('#sceneViewport')).to_have_class(re.compile('is-ready'), timeout=420000)
         expect(self.page.locator('#enterRoom')).to_be_visible()
         self.assertTrue(self.state()['awaitingEnter'])
+        # Where the camera is as the entrance begins, read from inside: a
+        # reading from here can arrive seconds late.
+        self.page.evaluate('''async () => {
+          const { getRoomState } = await import('./scripts/space/app.js');
+          const timer = setInterval(() => {
+            const s = getRoomState();
+            if (!s.intro) return;
+            window.startsAt = s.camera.position[2];
+            window.canSkip = document.querySelector('#skipIntro').checkVisibility();
+            clearInterval(timer);
+          }, 15);
+        }''')
         self.hold_sphere(1.6)
-        self.wait_state('s.intro')
-        # One reading for everything: each takes seconds on software WebGL,
-        # and the entrance runs in real time meanwhile.
-        first = self.state()
-        self.assertTrue(first['intro'])
-        self.assertTrue(first['sound']['created'], 'Holding unlocks the sound')
-        start = first['camera']['position'][2]
-        expect(self.page.locator('#skipIntro')).to_be_visible()
+        self.page.wait_for_function('window.startsAt !== undefined', timeout=45000)
+        start = self.page.evaluate('window.startsAt')
+        self.assertTrue(self.page.evaluate('window.canSkip'))
+        self.assertTrue(self.state()['sound']['created'], 'Holding unlocks the sound')
         samples = []
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
@@ -498,9 +506,7 @@ class SpaceChecks(unittest.TestCase):
         self.wait_state('s.ivy.stage === 0 && s.lights.power === 1')
         self.key('#toggleDrawer')
         self.wait_state('s.ivy.stage === 1 && s.lights.power < 0.97')
-        # Pressing the open drawer again lets the ivy take the room.
-        point = self.page.evaluate("async () => (await import('./scripts/space/app.js')).getRoomState().drawerScreen('C04_F09')")
-        self.page.mouse.click(point['x'] - 40, point['y'] + 10)
+        # Nobody presses again: it takes the room by itself.
         self.wait_state('s.ivy.stage >= 2')
         # With reduced motion it reaches the green at once; ?sinsalida keeps
         # the test here instead of opening the Plantimanía site.
@@ -526,35 +532,46 @@ class SpaceChecks(unittest.TestCase):
         self.page.evaluate("() => { const b = document.querySelector('#toggleDrawer'); b.click(); b.click(); }")
         self.page.wait_for_timeout(1500)
         self.assertEqual(self.state()['pages']['stage'], 1)
-        # Pressing the open drawer again: the storm, and then the library
-        # (?sinsalida keeps the test here).
-        self.press_drawer('C10_F04')
+        # Nobody presses again: the storm, and then the library (?sinsalida
+        # keeps the test here).
         self.wait_state('s.pages.stage === 3 && s.pages.left')
         expect(self.page.locator('.paper-veil')).to_have_css('opacity', '1')
 
-    def test_open_acervo_trembles_to_be_pressed_again(self):
+    def test_acervo_goes_on_by_itself_and_can_be_called_off(self):
         self.page.emulate_media(reduced_motion='no-preference')
         self.page.set_viewport_size({'width': 480, 'height': 270}) # more frames per second
         self.load('?debug&sinintro&sinparpadeo&sinsalida')
-        self.page.evaluate("window.__efedegam.drawer('C10_F04', true)")
-        self.wait_state('s.pages?.inviting')
-        self.page.wait_for_function('''() => {
-          const d = window.__efedegam.drawers.find((d) => d.id === 'C10_F04');
-          return !d.active && Math.abs(d.node.position.z - d.closedZ - d.offset) > 0.003;
-        }''', polling=30, timeout=60000)
-        self.assertIn('C10_F04', self.state()['openDrawers'], 'It trembles, it does not close')
-        # Looking around does not cancel the invitation: one press is enough.
-        self.page.mouse.move(240, 200)
-        self.page.mouse.down()
-        self.page.mouse.move(270, 200, steps=4)
-        self.page.mouse.up()
-        self.wait_state('s.selected === null')
-        self.assertTrue(self.state()['pages']['inviting'])
-        self.press_drawer('C10_F04')
-        # First the whole archive rumbles; then, the storm.
-        self.wait_state('s.pages.rumbling')
-        self.assertFalse(self.state()['pages']['inviting'])
+        # Stepping back in time closes it, and nothing else happens. In one go:
+        # from here, a key could arrive once it is under way.
+        self.page.evaluate('''async () => {
+          const { getRoomState } = await import('./scripts/space/app.js');
+          window.__efedegam.drawer('C10_F04', true);
+          await new Promise((done) => {
+            const timer = setInterval(() => getRoomState().pages?.stage === 1 && done(clearInterval(timer)), 15);
+          });
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        }''')
+        self.wait_state('s.pages.stage === 0')
+        self.page.wait_for_timeout(2500)
+        self.assertEqual(self.state()['pages']['stage'], 0)
+        self.assertNotIn('C10_F04', self.state()['openDrawers'])
+        # Left alone, the archive shakes, its drawers open and slam, it bursts.
+        self.page.evaluate('''async () => {
+          const { getRoomState } = await import('./scripts/space/app.js');
+          // Counted as they are told to move: too quick for the few frames
+          // per second of software WebGL.
+          window.slammed = 0;
+          for (const d of window.__efedegam.drawers.filter((one) => !one.special)) {
+            let target = d.target;
+            Object.defineProperty(d, 'target', { get: () => target, set(to) {
+              if (target > 0 && to === 0 && getRoomState().pages.rumbling) window.slammed++;
+              target = to;
+            } });
+          }
+          window.__efedegam.drawer('C10_F04', true);
+        }''')
         self.wait_state('s.pages.stage === 3 && s.pages.left && !s.pages.rumbling')
+        self.assertGreater(self.page.evaluate('window.slammed'), 40)
 
     def test_drawer_trembles_and_smoke_follows_the_cursor(self):
         self.page.emulate_media(reduced_motion='no-preference')
@@ -564,12 +581,30 @@ class SpaceChecks(unittest.TestCase):
         self.page.mouse.move(480, 260, steps=6)
         self.wait_state('s.smoke > 0')
         self.wait_state('s.figure.waiting')
+        # A tremble is short: on a slow machine a large view could skip it
+        # whole between two frames.
+        self.page.set_viewport_size({'width': 480, 'height': 270})
         self.page.evaluate("window.__efedegam.drawers.find((d) => d.id === 'C11_F05') && window.__efedegam.focus('C11_F05')")
         self.page.wait_for_function('''() => {
           const d = window.__efedegam.drawers.find((d) => d.id === 'C11_F05');
           return Math.abs(d.node.position.z - d.closedZ) > 0.001;
         }''', polling=30, timeout=45000)
         self.assertEqual(self.state()['openDrawers'], [], 'It trembles, it does not open')
+
+    def test_next_page_gets_ready_only_on_this_address(self):
+        self.load()
+        asked = []
+        self.page.on('request', lambda r: asked.append(r.url))
+        rules = self.page.evaluate('''async () => {
+          const { warm, prerender } = await import('./scripts/space/departure.js');
+          const near = new URL('espacio.html', location.href).href, far = 'https://example.invalid/';
+          for (const url of [near, near, far]) { await warm(url); prerender(url); }
+          return [...document.querySelectorAll('script[type="speculationrules"]')].map((s) => s.textContent);
+        }''')
+        self.assertEqual(len(rules), 1, 'Once, and only this address')
+        self.assertIn('espacio.html', rules[0])
+        self.assertTrue(any('espacio.html' in url for url in asked))
+        self.assertFalse(any('example.invalid' in url for url in asked), 'Nobody else hears of the visit')
 
     def test_named_drawers_keep_their_names(self):
         self.load()

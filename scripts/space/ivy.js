@@ -21,7 +21,7 @@ export const PLANTIMANIA_GREEN = "#47622f";
 const CELL = 0.07; // metres between knots of the drawing on the room's surfaces
 const STAGE1 = { end: 4, radius: 0.95 };
 const STAGE2 = { start: 4.2, end: 11 };
-const OVERLAY = { start: 10.5, end: 13.3, green: 13.7, leave: 14.3 };
+const OVERLAY = { start: 10.5, end: 13.3, green: 13.7, leave: 13.75 };
 const RETREAT = 1200; // ms
 
 const rand = (() => {
@@ -738,7 +738,7 @@ export function createIvy(scene, drawer, uniforms, { renderer, camera, onGreen, 
       play(resume, STAGE1.end, instant ? now - 1e5 : now);
       group.visible = true;
     },
-    /** Stage 2: the drawer was pressed again. */
+    /** Stage 2: it takes the whole room. */
     invade(now, instant = false) {
       if (stage !== 1 || retreat) return;
       stage = 2;
