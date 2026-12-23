@@ -60,7 +60,7 @@ class SpaceChecks(unittest.TestCase):
         self.enter()
 
     def enter(self):
-        # With motion allowed, the loader waits for «Mantener pulsado para abrir».
+        # With motion allowed, the loader waits for «Mantener pulsado».
         if self.page.locator('#enterRoom').is_visible():
             self.hold_sphere(1.6)
 
@@ -305,7 +305,7 @@ class SpaceChecks(unittest.TestCase):
         self.page.emulate_media(reduced_motion='no-preference')
         self.page.goto(self.url + '/', wait_until='domcontentloaded', timeout=180000)
         expect(self.page.locator('#enterRoom')).to_be_visible(timeout=420000)
-        expect(self.page.locator('#enterRoom')).to_contain_text('Mantener pulsado para abrir')
+        expect(self.page.locator('#enterRoom')).to_have_text(re.compile(r'^\s*Mantener pulsado\s*$'))
         # Released at once: nothing opens, the sphere calms down.
         self.hold_sphere(0.4)
         self.page.wait_for_timeout(600)

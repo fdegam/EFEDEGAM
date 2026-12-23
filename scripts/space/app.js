@@ -1614,7 +1614,7 @@ function openRoom() {
   $("#enterRoom").hidden = true;
 }
 /**
- * «Mantener pulsado para abrir»: at 100 % the loader shows a small ball of
+ * «Mantener pulsado»: at 100 % the loader shows a small ball of
  * blue liquid glass (scripts/space/orb.js) exactly where drawer 023 will
  * appear. Held for a moment (HOLD in orb.js) — mouse, finger, Space or
  * Enter — it beats ever harder, bursts, and the construction wave is born
