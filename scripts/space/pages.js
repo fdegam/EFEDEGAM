@@ -350,6 +350,8 @@ export function createPages(scene, drawer, uniforms, { bounds, travel, onLeave }
   let stage = 0, // 0 in the drawer, 1 the blast, 2 the storm, 3 gone
     since = 0,
     stormAt = 0,
+    rumble = 0, // ms of earthquake before the storm…
+    shaking = 0, // …and how much of it has passed (0–1)
     retreatAt = 0;
   return {
     group,
@@ -362,6 +364,18 @@ export function createPages(scene, drawer, uniforms, { bounds, travel, onLeave }
     },
     get count() {
       return stage ? geometry.instanceCount : 0;
+    },
+    /** 0–1: how far out of hand it is (the sound follows it). */
+    get wild() {
+      if (!stage) return 0;
+      if (stage === 3) return 1;
+      const blast = 0.16 + 0.06 * Math.min(1, U.uTime.value / 1.7);
+      if (stage === 1) return blast * (1 - U.uRetreat.value);
+      return shaking < 1 ? blast + (0.68 - blast) * shaking : 0.68 + 0.32 * Math.min(1, U.uStorm.value / VEIL[0]);
+    },
+    /** The last moment before the library opens. */
+    get ending() {
+      return stage === 3 || (stage === 2 && U.uStorm.value > LEAVE - 0.3);
     },
     /** The drawer was opened. */
     blow(now, instant = false) {
@@ -381,6 +395,8 @@ export function createPages(scene, drawer, uniforms, { bounds, travel, onLeave }
       if (stage !== 1 || retreatAt) return;
       stage = 2;
       stormAt = instant ? now - 1e5 : now + wait;
+      rumble = wait;
+      shaking = 0;
       // The first pages come from the first drawers that burst; then, from all.
       const life = geometry.attributes.aLife;
       for (let i = BLAST; places.length && i < from.count; i++) {
@@ -411,6 +427,7 @@ export function createPages(scene, drawer, uniforms, { bounds, travel, onLeave }
       camera.getWorldDirection(U.uLook.value);
       if (stage === 1) return U.uTime.value < SETTLED;
       const t = (U.uStorm.value = Math.max(0, (now - stormAt) / 1000));
+      shaking = rumble ? Math.min(1, Math.max(0, 1 - (stormAt - now) / rumble)) : 1;
       const tall = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
       U.uView.value.set(tall * camera.aspect, tall);
       veil.style.opacity = String(Math.min(1, Math.max(0, (t - VEIL[0]) / (VEIL[1] - VEIL[0]))));

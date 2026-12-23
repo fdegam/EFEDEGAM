@@ -504,6 +504,7 @@ class SpaceChecks(unittest.TestCase):
         self.wait_state('s.lights.power < 0.97')
         self.key('#toggleDrawer')
         self.wait_state('s.ivy.stage === 0 && s.lights.power === 1')
+        self.assertEqual(self.state()['ivy']['wild'], 0)
         self.key('#toggleDrawer')
         self.wait_state('s.ivy.stage === 1 && s.lights.power < 0.97')
         # Nobody presses again: it takes the room by itself.
@@ -511,6 +512,7 @@ class SpaceChecks(unittest.TestCase):
         # With reduced motion it reaches the green at once; ?sinsalida keeps
         # the test here instead of opening the Plantimanía site.
         self.wait_state('s.ivy.left')
+        self.assertEqual(self.state()['ivy']['wild'], 1, 'As loud as it gets')
         self.assertLess(self.state()['lights']['power'], 0.02) # every tube is out
         expect(self.page.locator('.ivy-veil')).to_have_css('opacity', '1')
 
@@ -555,6 +557,7 @@ class SpaceChecks(unittest.TestCase):
         self.page.wait_for_timeout(2500)
         self.assertEqual(self.state()['pages']['stage'], 0)
         self.assertNotIn('C10_F04', self.state()['openDrawers'])
+        self.assertEqual(self.state()['pages']['wild'], 0, 'Its sound goes down with it')
         # Left alone, the archive shakes, its drawers open and slam, it bursts.
         self.page.evaluate('''async () => {
           const { getRoomState } = await import('./scripts/space/app.js');
@@ -568,10 +571,42 @@ class SpaceChecks(unittest.TestCase):
               target = to;
             } });
           }
+          window.loudness = [];
+          setInterval(() => window.loudness.push(getRoomState().pages.wild), 30);
           window.__efedegam.drawer('C10_F04', true);
         }''')
         self.wait_state('s.pages.stage === 3 && s.pages.left && !s.pages.rumbling')
         self.assertGreater(self.page.evaluate('window.slammed'), 40)
+        # The sound follows it: it only ever grows, up to the end.
+        loudness = [v for v in self.page.evaluate('window.loudness') if v > 0]
+        self.assertEqual(loudness, sorted(loudness))
+        self.assertLess(loudness[0], 0.3)
+        self.assertEqual(loudness[-1], 1)
+        # The ground moved the view, not the visitor.
+        for value, expected in zip(self.state()['camera']['position'], [0.5, 1.45, 4.3]):
+            self.assertAlmostEqual(value, expected, places=6)
+
+    def test_earthquake_swells_crosses_the_wall_and_ends(self):
+        self.load()
+        result = self.page.evaluate('''async () => {
+          const { ground, arrival, QUAKE } = await import('./scripts/space/quake.js');
+          const strongest = (from, to) => {
+            let most = 0;
+            for (let t = from; t < to; t += 5) {
+              const g = ground(t, 0);
+              if (g) most = Math.max(most, Math.abs(g.side), Math.abs(g.lift));
+            }
+            return most;
+          };
+          return {
+            thirds: [0, 1, 2].map((i) => strongest((i * QUAKE.length) / 3, ((i + 1) * QUAKE.length) / 3)),
+            crosses: QUAKE.jolts.every((j) => (arrival(j, 3) - arrival(j, -3)) * j.from < 0),
+            over: ground(QUAKE.length + QUAKE.fade, 0),
+          };
+        }''')
+        self.assertEqual(result['thirds'], sorted(result['thirds']))
+        self.assertTrue(result['crosses'])
+        self.assertIsNone(result['over'])
 
     def test_drawer_trembles_and_smoke_follows_the_cursor(self):
         self.page.emulate_media(reduced_motion='no-preference')

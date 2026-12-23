@@ -7,7 +7,9 @@
  * - the «Ctrl» key's mechanical click;
  * - drawers: ball-bearing runners while they move, a padded knock on closing;
  * - the construction: a soft, cold sweep following the wave;
- * - the ivy: leaves rustling, denser as it invades;
+ * - the ivy: leaves rustling, then a whole forest out of hand;
+ * - ACERVO: pages torn and beaten by the air, and an earthquake;
+ *   (these two have their own channel, which grows louder as they do)
  * - the person of light: suspended particles, a faint airy shimmer that
  *   grows as you approach and when the pointer stirs it.
  *
@@ -19,6 +21,10 @@ const STORE = "efedegam-sound";
 // Every voice is written very soft (the loudest, near -35 dB): this brings
 // the whole room to the level of any other page. See the limiter below.
 const LOUD = 9;
+// The two drawers that get out of hand: from a contained start to the
+// loudest thing in the room, in dB for how far they have gone (0–1).
+const WILD = [-19, 5];
+const wildGain = (k) => Math.pow(10, (WILD[0] + (WILD[1] - WILD[0]) * k) / 20);
 
 function readMuted() {
   try {
@@ -39,12 +45,12 @@ export function createSound() {
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   let muted = readMuted();
   let ctx = null;
-  let master, keyboard, hum, hiss, slide, slideFilter, particles, particlesFilter;
+  let master, keyboard, wild, forest, hum, hiss, slide, slideFilter, particles, particlesFilter;
   let noise = null;
   let lastPower = 0; // silent until the room opens (app.js sets it)
   let chargeVoice = null,
     servoVoice = null;
-  let grainClock = 0;
+  let creakAt = 0; // audio time of the next branch
   const listeners = new Set();
 
   function build() {
@@ -71,11 +77,21 @@ export function createSound() {
     out.ratio.value = 12;
     out.attack.value = 0.002;
     out.release.value = 0.18;
-    master.connect(out).connect(ctx.destination);
+    // What is too quick for it (a thud's first millisecond) is rounded off.
+    const round = ctx.createWaveShaper();
+    round.curve = Float32Array.from({ length: 2049 }, (_, i) => {
+      const x = i / 1024 - 1,
+        over = Math.abs(x) - 0.6;
+      return over <= 0 ? x : Math.sign(x) * (0.6 + 0.32 * Math.tanh(over / 0.32));
+    });
+    master.connect(out).connect(round).connect(ctx.destination);
     // The keys have their own way out: the click that mutes is still heard.
     keyboard = ctx.createGain();
     keyboard.gain.value = 0.42 * LOUD;
     keyboard.connect(out);
+    wild = ctx.createGain();
+    wild.gain.value = wildGain(0);
+    wild.connect(master);
 
     // White noise, reused by every noisy voice.
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -192,11 +208,58 @@ export function createSound() {
     o.stop(when + length + 0.05);
   }
   /** One tube's starter: a click, a short buzz and sometimes a ping. */
-  function tubeClick(when, strength = 1) {
-    burst(when, { freq: 2600, q: 0.8, gain: 0.09 * strength, length: 0.014 });
-    tone(when, { freq: 100, type: "sawtooth", gain: 0.035 * strength, length: 0.09 });
+  function tubeClick(when, strength = 1, to = master) {
+    burst(when, { freq: 2600, q: 0.8, gain: 0.09 * strength, length: 0.014, to });
+    tone(when, { freq: 100, type: "sawtooth", gain: 0.035 * strength, length: 0.09, to });
     if (Math.random() < 0.4)
-      tone(when + 0.004, { freq: 3200 + Math.random() * 1600, gain: 0.012 * strength, length: 0.05 });
+      tone(when + 0.004, { freq: 3200 + Math.random() * 1600, gain: 0.012 * strength, length: 0.05, to });
+  }
+
+  /**
+   * The bed under the leaves while the ivy spreads: foliage in gusts and,
+   * from below, a dark drone that climbs. Built once, silent until then.
+   */
+  function growForest() {
+    const foliage = ctx.createGain(),
+      drone = ctx.createGain(),
+      band = ctx.createBiquadFilter(),
+      dark = ctx.createBiquadFilter();
+    foliage.gain.value = drone.gain.value = 0;
+    band.type = "bandpass";
+    band.frequency.value = 900;
+    band.Q.value = 0.5;
+    const gusts = ctx.createGain();
+    gusts.gain.value = 0.7;
+    for (const [pace, depth] of [[0.9, 0.18], [2.3, 0.12]]) {
+      const lfo = ctx.createOscillator(),
+        amount = ctx.createGain();
+      lfo.frequency.value = pace;
+      amount.gain.value = depth;
+      lfo.connect(amount).connect(gusts.gain);
+      lfo.start();
+    }
+    loop().connect(band).connect(gusts).connect(foliage).connect(wild);
+    dark.type = "lowpass";
+    dark.frequency.value = 160;
+    const strings = [49, 49.6, 73.8, 98.7].map((freq) => {
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.value = freq;
+      o.connect(dark);
+      o.start();
+      return { o, freq };
+    });
+    dark.connect(drone).connect(wild);
+    return { foliage, drone, band, dark, strings };
+  }
+  /** A branch giving way: wood that sticks and slips, faster and faster. */
+  function creak(when, force) {
+    const pitch = 260 + Math.random() * 420;
+    let at = when,
+      gap = 0.05 + Math.random() * 0.03;
+    for (let i = 0; i < 9 && gap > 0.006; i++, at += gap, gap *= 0.78)
+      burst(at, { freq: pitch * (1 + i * 0.05), q: 7, gain: 0.16 * force * (0.4 + i * 0.07), length: 0.03, to: wild });
+    if (Math.random() < 0.4 * force) burst(at, { freq: 1500, q: 0.7, gain: 0.12 * force, length: 0.05, to: wild }); // and snaps
   }
 
   /**
@@ -467,25 +530,39 @@ export function createSound() {
       if (!live()) return;
       const t = ctx.currentTime + 0.08;
       const flap = (when, force) => {
-        burst(when, { freq: 500 + Math.random() * 1300, q: 0.8, gain: 0.05 * force, length: 0.03 + Math.random() * 0.05 });
-        burst(when + 0.012, { freq: 2400 + Math.random() * 3000, q: 1.2, gain: 0.035 * force, length: 0.02 + Math.random() * 0.04 });
+        burst(when, { freq: 500 + Math.random() * 1300, q: 0.8, gain: 0.05 * force, length: 0.03 + Math.random() * 0.05, to: wild });
+        burst(when + 0.012, { freq: 2400 + Math.random() * 3000, q: 1.2, gain: 0.035 * force, length: 0.02 + Math.random() * 0.04, to: wild });
       };
       const blow = (when, force) => {
-        tone(when, { freq: 52, gain: 0.12 * force, length: 0.5 });
-        burst(when, { freq: 210, q: 0.6, gain: 0.2 * force, length: 0.16, type: "lowpass" });
-        burst(when, { freq: 1500, q: 0.4, gain: 0.1 * force, length: 0.5 }); // the tear
+        tone(when, { freq: 52, gain: 0.12 * force, length: 0.5, to: wild });
+        burst(when, { freq: 210, q: 0.6, gain: 0.2 * force, length: 0.16, type: "lowpass", to: wild });
+        burst(when, { freq: 1500, q: 0.4, gain: 0.1 * force, length: 0.5, to: wild }); // the tear
         for (let i = 0; i < 26 * force; i++) flap(when + Math.pow(Math.random(), 1.6) * 0.9, force);
       };
       if (!storm) {
-        blow(t, 1);
-        [0.42, 0.8, 1.25, 1.9].forEach((later, i) => blow(t + later, 0.5 - i * 0.08));
-        for (let i = 0; i < 40; i++) flap(t + 1 + Math.random() * 5, 0.22 * Math.random());
+        blow(t, 0.8);
+        [0.42, 0.8, 1.25, 1.9].forEach((later, i) => blow(t + later, 0.6 - i * 0.03));
+        for (let i = 0; i < 90; i++) flap(t + 0.5 + Math.random() * 4, 0.6 * Math.random());
         return;
       }
-      for (let i = 0; i < 4; i++) blow(t + i * 0.45, 0.6 + i * 0.13);
-      for (let i = 0; i < 9; i++)
-        burst(t + i * 0.38, { freq: 350 + i * 130, q: 0.5, gain: 0.03 + i * 0.011, length: 0.8 }); // the wind
-      for (let i = 0; i < 190; i++) flap(t + 3.5 * Math.sqrt(Math.random()), 0.3 + Math.random() * 0.5);
+      for (let i = 0; i < 8; i++) blow(t + i * 0.44, 0.6 + i * 0.07);
+      // The wind: it only ever rises, until the paper covers everything.
+      for (const [from, to, gain] of [[260, 900, 0.3], [900, 3200, 0.22]]) {
+        const source = loop(),
+          band = ctx.createBiquadFilter(),
+          level = ctx.createGain();
+        band.type = "bandpass";
+        band.Q.value = 0.6;
+        band.frequency.setValueAtTime(from, t);
+        band.frequency.exponentialRampToValueAtTime(to, t + 3.4);
+        level.gain.setValueAtTime(1e-3, t);
+        level.gain.exponentialRampToValueAtTime(gain * 0.3, t + 0.3);
+        level.gain.exponentialRampToValueAtTime(gain, t + 3.2);
+        level.gain.linearRampToValueAtTime(0, t + 4.2);
+        source.connect(band).connect(level).connect(wild);
+        source.stop(t + 4.3);
+      }
+      for (let i = 0; i < 260; i++) flap(t + 3.6 * Math.sqrt(Math.random()), 0.3 + Math.random() * 0.5);
     },
     /** The heart of the sphere: two beats, the burst `after` seconds, the
         rays running out and the views taking their places. */
@@ -517,19 +594,52 @@ export function createSound() {
           tone(when, { freq: 150 + Math.random() * 30, gain: 0.02 * swell, length: 0.04 });
         }
     },
-    /** The whole archive shaking, harder and harder, for `length` seconds. */
-    rumble(length) {
+    /**
+     * ACERVO's earthquake (quake.js): the roar of the ground, which never
+     * stops growing; a thud for every jolt, and then a hundred and fifty
+     * metal drawers clattering in their frames.
+     */
+    quake({ length, fade, jolts }) {
       if (!live()) return;
-      const t = ctx.currentTime;
-      for (let at = 0; at < length + 0.5; at += 0.09) {
-        const k = Math.min(1, at / length);
-        tone(t + at, { freq: 34 + 14 * k, gain: 0.03 + 0.1 * k * k, length: 0.22 });
-        burst(t + at, { freq: 90 + 60 * k, q: 0.7, gain: 0.05 + 0.13 * k * k, length: 0.16, type: "lowpass" });
+      const t = ctx.currentTime,
+        end = t + length / 1000,
+        over = end + fade / 1000;
+      // Three bands of the same roar: under the feet, in the chest, and the
+      // stones grinding (the only one that a phone can give).
+      for (const [type, from, to, q, gain, throb] of [
+        ["lowpass", 60, 120, 0.9, 0.2, 0],
+        ["bandpass", 130, 260, 0.8, 0.13, 5.3],
+        ["bandpass", 420, 760, 0.7, 0.11, 9.1],
+      ]) {
+        const source = loop(),
+          filter = ctx.createBiquadFilter(),
+          grind = ctx.createGain(),
+          level = ctx.createGain();
+        filter.type = type;
+        filter.Q.value = q;
+        filter.frequency.setValueAtTime(from, t);
+        filter.frequency.exponentialRampToValueAtTime(to, end);
+        // Uneven, like rock: it slips in fits, never at one steady beat.
+        for (let at = 0; throb && at < (length + fade) / 1000; at += (0.6 + Math.random() * 0.9) / throb)
+          grind.gain.setTargetAtTime(0.45 + Math.random() * 0.75, t + at, 0.03);
+        level.gain.setValueAtTime(1e-3, t);
+        level.gain.exponentialRampToValueAtTime(gain * 0.4, t + 0.5);
+        level.gain.exponentialRampToValueAtTime(gain, end);
+        level.gain.exponentialRampToValueAtTime(1e-3, over);
+        source.connect(filter).connect(grind).connect(level).connect(wild);
+        source.stop(over);
       }
-      // Metal fronts knocking on their frames, ever more of them.
-      for (let i = 0; i < 90 * length; i++) {
-        const k = Math.sqrt(Math.random());
-        burst(t + k * (length + 0.1), { freq: 700 + Math.random() * 1500, q: 2, gain: 0.07 * k * k * Math.random(), length: 0.03 });
+      for (const { at, force } of jolts) {
+        const when = t + at / 1000 + 0.12; // as it reaches the middle of the wall
+        tone(when, { freq: 41, gain: 0.2 * force, length: 0.6, to: wild });
+        burst(when, { freq: 170, q: 0.8, gain: 0.3 * force, length: 0.32, type: "lowpass", to: wild });
+        burst(when + 0.01, { freq: 480, q: 0.6, gain: 0.2 * force, length: 0.16, to: wild });
+        for (let i = 0; i < 46 * force; i++) {
+          const late = Math.pow(Math.random(), 1.7) * 0.5;
+          const front = when - 0.08 + late;
+          burst(front, { freq: 600 + Math.random() * 1700, q: 2.4, gain: 0.13 * force * (1 - late) * Math.random(), length: 0.035, to: wild });
+          if (i % 5 === 0) tone(front, { freq: 190 + Math.random() * 260, gain: 0.03 * force, length: 0.07, to: wild });
+        }
       }
     },
     /** The «Ctrl» key: down and up of a mechanical switch. */
@@ -551,13 +661,13 @@ export function createSound() {
       }
     },
     /** A failing tube: a click at every dip of its flicker. */
-    flicker({ steps, duration, panels }) {
+    flicker({ steps, duration, panels, wild: burning = false }) {
       if (!live()) return;
       const t = ctx.currentTime;
       const step = duration / steps.length / 1000;
       steps.forEach((v, i) => {
         if (i > 0 && Math.abs(v - steps[i - 1]) > 0.4)
-          tubeClick(t + i * step, 0.5 + 0.25 * panels.length);
+          tubeClick(t + i * step, (burning ? 1.5 : 0.5) + 0.25 * panels.length, burning ? wild : master);
       });
     },
     /**
@@ -583,9 +693,20 @@ export function createSound() {
       return introState;
     },
     /** Called every rendered frame with what is moving in the room. */
-    update(dt, { drawerSpeed = 0, closing = false, ivyRate = 0, figureNear = 0, stir = 0, servo = 0 }) {
+    update(dt, { drawerSpeed = 0, closing = false, leaves = 0, wild: far = 0, ending = false, figureNear = 0, stir = 0, servo = 0 }) {
       if (!ctx) return;
       const t = ctx.currentTime;
+      // How loud the two wild drawers are now; a quick breath out before the
+      // other page opens, so that nothing is cut dead.
+      wild.gain.setTargetAtTime(ending ? 0 : wildGain(far), t, ending ? 0.07 : 0.1);
+      if (leaves > 0) forest ??= growForest();
+      if (forest) {
+        forest.foliage.gain.setTargetAtTime(0.3 * Math.pow(leaves, 1.2), t, 0.15);
+        forest.band.frequency.setTargetAtTime(900 + 1900 * leaves, t, 0.2);
+        forest.drone.gain.setTargetAtTime(0.06 * leaves * leaves, t, 0.2);
+        forest.dark.frequency.setTargetAtTime(160 + 620 * leaves * leaves, t, 0.2);
+        for (const { o, freq } of forest.strings) o.frequency.setTargetAtTime(freq * (1 + 0.5 * leaves * leaves), t, 0.2);
+      }
       // The camera wall's servos: a thin motor whine while the heads turn.
       if (!servoVoice && servo > 0.05 && !muted) {
         const o = ctx.createOscillator();
@@ -608,28 +729,34 @@ export function createSound() {
         servoVoice.f.frequency.setTargetAtTime(1100 + 900 * k, t, 0.05);
       }
       const speed = Math.min(1, drawerSpeed / 0.9);
-      slide.gain.setTargetAtTime(0.11 * speed, t, 0.03);
+      // With the archive out of hand, its drawers grow louder with the rest.
+      const part = ending ? 0 : far > 0.1 ? 0.25 + 0.75 * far : 1;
+      slide.gain.setTargetAtTime(0.11 * speed * part, t, 0.03);
       slideFilter.frequency.setTargetAtTime(500 + 900 * speed, t, 0.05);
       const air = figureNear * (0.25 + 0.75 * Math.min(1, stir * 3));
       particles.gain.setTargetAtTime(0.012 * air, t, 0.2);
       if (!live()) return;
       if (closing) {
-        burst(t, { freq: 160, q: 0.8, gain: 0.16, length: 0.09, type: "lowpass" });
-        tone(t, { freq: 85, gain: 0.07, length: 0.12 });
+        burst(t, { freq: 160, q: 0.8, gain: 0.16 * part, length: 0.09, type: "lowpass" });
+        tone(t, { freq: 85, gain: 0.07 * part, length: 0.12 });
+      }
+      if (leaves > 0.15 && !ending && t > creakAt) {
+        creak(t, 0.35 + 0.65 * leaves);
+        creakAt = t + (0.12 + Math.random() * 0.5) / leaves;
       }
       // Grains: leaves and particles, at a rate per second.
-      grainClock += dt;
-      const leafRate = ivyRate * 90;
+      const leafRate = leaves > 0 && !ending ? 30 + 170 * leaves : 0;
       const glintRate = figureNear * (2 + 14 * Math.min(1, stir * 3));
-      const n = Math.min(12, Math.round((leafRate + glintRate) * dt + Math.random() - 0.5));
+      const n = Math.min(16, Math.round((leafRate + glintRate) * dt + Math.random() - 0.5));
       for (let i = 0; i < n; i++) {
         const when = t + Math.random() * dt;
         if (Math.random() * (leafRate + glintRate) < leafRate)
           burst(when, {
             freq: 1800 + Math.random() * 4200,
             q: 2 + Math.random() * 3,
-            gain: 0.02 + Math.random() * 0.04 * ivyRate,
+            gain: 0.04 + Math.random() * 0.1,
             length: 0.012 + Math.random() * 0.03,
+            to: wild,
           });
         else
           tone(when, {

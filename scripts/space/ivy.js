@@ -715,6 +715,17 @@ export function createIvy(scene, drawer, uniforms, { renderer, camera, onGreen, 
     get taken() {
       return stage >= 2 ? clamp01((U.uTime.value - STAGE2.start) / 3) : 0;
     },
+    /** 0–1: how far out of hand it is, from the first shoot to the green (the
+        sound follows it; closing the drawer takes it back). */
+    get wild() {
+      if (!stage) return 0;
+      const t = U.uTime.value;
+      return t < STAGE1.end ? 0.05 + (0.2 * t) / STAGE1.end : 0.25 + 0.75 * clamp01((t - STAGE1.end) / (OVERLAY.end - STAGE1.end));
+    },
+    /** The last moment before Plantimanía opens. */
+    get ending() {
+      return stage >= 2 && U.uTime.value > OVERLAY.leave - 0.35;
+    },
     /** Brightness left in each ceiling tube (0–1), for updateLights(). */
     get tubes() {
       return burning;

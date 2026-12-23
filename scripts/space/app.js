@@ -22,6 +22,7 @@ import {
 } from "./reveal.js";
 import { BURN_STEPS, createIvy, PLANTIMANIA_URL } from "./ivy.js";
 import { prerender, warm } from "./departure.js";
+import { arrival, ground, QUAKE } from "./quake.js";
 import { createFigure, FRONT } from "./figure.js";
 import { createSmoke } from "./smoke.js";
 import { addDrawerLabels } from "./labels.js";
@@ -162,29 +163,47 @@ function stepTremble(time) {
  * archive shakes, harder and harder, its drawers sliding open and slamming
  * shut; then it bursts (stormPages).
  */
-const RUMBLE = 2200; // ms
+const RUMBLE = QUAKE.length; // ms
 let rumbling = null; // { start }
-/** One step of the rumble; true while it lasts. */
+const soil = {}; // reused: the ground under one drawer, or under the visitor
+/** One step of the earthquake; true while it lasts. */
 function stepRumble(time) {
   if (!rumbling) return false;
-  const t = Math.max(0, time - rumbling.start),
-    grow = Math.min(1, t / RUMBLE);
-  // It swells up to the burst, and fades while the pages come out.
-  const force = t < RUMBLE ? 0.12 + 0.88 * grow * grow : Math.max(0, 1 - (t - RUMBLE) / 1500);
+  const t = Math.max(0, time - rumbling.start);
+  const over = !ground(t, 0, soil);
   drawers.forEach((d, i) => {
-    // Each one at its own pace: heavy knocks, not a hum.
-    const pace = 0.055 + 0.03 * ((i * 0.618) % 1),
-      phase = i * 2.4;
-    const x = 0.018 * force * Math.sin(t * pace * 1.27 + phase * 1.7),
-      z = 0.095 * force * Math.max(0, Math.sin(t * pace + phase));
+    let x = 0,
+      z = 0;
+    if (!over) {
+      // The wall goes as one with the ground, a little later on the far side;
+      // the drawers, loose on their runners, are left behind and rattle.
+      const { side, lift, tremor } = ground(t, d.closedX, soil);
+      const loose = 0.6 + 0.8 * ((i * 0.618) % 1);
+      x = 0.03 * side + 0.0045 * tremor * Math.sin(t * 0.083 + i * 2.1);
+      z = 0.07 * loose * Math.max(0, lift) + 0.03 * tremor * Math.max(0, Math.sin(t * (0.07 + 0.02 * loose) + i * 2.4));
+    }
     d.node.position.x = d.closedX + x;
     d.node.position.z = d.closedZ + d.offset + z;
     offsetData[d.index] = d.offset + z;
     offsetData[d.index + drawers.length] = x;
   });
   offsetTexture.needsUpdate = true;
-  if (!force) rumbling = null;
+  if (over) rumbling = null;
   return Boolean(rumbling);
+}
+/** The visitor stands on that ground too: moves the view, and returns what puts it back. */
+function swayCamera(time) {
+  if (!rumbling || !ground(Math.max(0, time - rumbling.start), camera.position.x, soil)) return null;
+  const { side, lift, tremor } = soil;
+  const was = pose();
+  camera.position.x += 0.035 * side;
+  camera.position.y += 0.02 * lift + 0.0025 * tremor * Math.sin(time * 0.09);
+  camera.rotateZ(0.009 * side);
+  camera.rotateX(0.005 * lift + 0.0008 * tremor * Math.sin(time * 0.11));
+  return () => {
+    camera.position.copy(was.position);
+    camera.quaternion.copy(was.quaternion);
+  };
 }
 /*
  * Drawers run on ball-bearing slides: a hand pulls them along a smooth
@@ -571,15 +590,17 @@ function stormPages(d) {
   if (!calm) {
     trembling = null;
     rumbling = { start: now };
-    sound.rumble(RUMBLE / 1000);
-    // Something pushes them from inside: they slide open and slam shut, more
-    // of them and farther out as it comes. All are shut again for the burst.
+    sound.quake(QUAKE);
+    // Every jolt throws open the drawers it passes and slams them shut, more
+    // of them and farther out each time. All are shut again for the burst.
     for (const one of order) {
       if (one.special) continue;
-      for (let at = 100 + Math.random() * 900; at < RUMBLE - 720; at += 740 + Math.random() * 350) {
-        const swell = at / RUMBLE;
-        if (Math.random() > 0.45 + swell) continue;
-        setTimeout(() => animateDrawer(one, config.drawerTravel * (0.35 + Math.random() * (0.25 + 0.55 * swell)), 1.7), at);
+      let free = 0;
+      for (const jolt of QUAKE.jolts) {
+        const at = arrival(jolt, one.closedX) + Math.random() * 70;
+        if (at < free || at > RUMBLE - 440 || Math.random() > 0.4 + 0.6 * jolt.force) continue;
+        free = at + 580;
+        setTimeout(() => animateDrawer(one, config.drawerTravel * (0.4 + jolt.force * 0.75 * Math.random()), 1.8), at);
         setTimeout(() => animateDrawer(one, 0, 2), at + 380);
       }
     }
@@ -1098,7 +1119,11 @@ function renderFrame(time) {
   sound.update(dt, {
     drawerSpeed: intro ? 0 : drawerSpeed,
     closing,
-    ivyRate: !ivy || !ivy.stage ? 0 : ivy.stage === 1 ? 0.35 : 1,
+    // Both grow louder as they get out of hand (0–1), up to a breath before
+    // the other page opens.
+    leaves: ivy?.wild ?? 0,
+    wild: Math.max(ivy?.wild ?? 0, pages?.wild ?? 0),
+    ending: Boolean(ivy?.ending || pages?.ending),
     figureNear: figure
       ? Math.max(0, 1 - (camera.position.distanceTo(FIGURE_AT) - 0.6) / 5)
       : 0,
@@ -1107,10 +1132,12 @@ function renderFrame(time) {
     servo: cameraWall?.state.speed ?? 0,
   });
   room.updateMatrixWorld(true);
+  const steady = swayCamera(time);
   camera.updateMatrixWorld();
   updateHotspots();
   if (part?.amount > 0) stage.render(scene, camera, part.amount, revealState().power, part.zone === "cabeza" ? 0.25 : 1.3);
   else renderer.render(scene, camera);
+  steady?.();
   if (aboutOpen && part && part.zone !== "cabeza") placeAboutLine();
   if (moving || journey || drawerMoving || intro) invalidate();
 }
@@ -1526,7 +1553,7 @@ async function start() {
         renderer,
         camera,
         onGreen: leaveForPlantimania,
-        onBurn: (panel, duration) => sound.flicker({ panels: [panel], steps: BURN_STEPS, duration }),
+        onBurn: (panel, duration) => sound.flicker({ panels: [panel], steps: BURN_STEPS, duration, wild: true }),
       });
     figure = createFigure(FIGURE_AT, (await figurePoints) ?? undefined, smoke);
     figure.object.layers.set(FRONT); // sharp in front of the stage
@@ -2368,8 +2395,8 @@ export function getRoomState() {
       running: sound.running,
     },
     keys: keys3d?.state ?? null, // how far down each key is, 0-1
-    pages: pages ? { stage: pages.stage, count: pages.count, rumbling: Boolean(rumbling), left: ivyLeft } : null,
-    ivy: ivy ? { stage: ivy.stage, strokes: ivy.strokes, left: ivyLeft } : null,
+    pages: pages ? { stage: pages.stage, count: pages.count, wild: pages.wild, rumbling: Boolean(rumbling), left: ivyLeft } : null,
+    ivy: ivy ? { stage: ivy.stage, strokes: ivy.strokes, wild: ivy.wild, left: ivyLeft } : null,
     labels: labelCount,
     building: Boolean(reveal && !reveal.finished),
     cameras: cameraWall?.state ?? null,
