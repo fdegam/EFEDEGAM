@@ -52,7 +52,7 @@ class WebsiteChecks(unittest.TestCase):
         self.assertEqual(self.external, [], 'Unexpected external requests')
 
     def test_root_is_the_room(self):
-        expect(self.page).to_have_title('EFEDEGAM — Archivo personal')
+        expect(self.page).to_have_title('EFEDEGAM')
         expect(self.page.locator('#sceneViewport')).to_have_count(1)
         expect(self.page.locator('script[type=module]')).to_have_attribute('src', 'scripts/space/app.js')
         self.assertEqual(self.page.locator('.portfolio-link, .nav, #homeView, #aboutView').count(), 0)
