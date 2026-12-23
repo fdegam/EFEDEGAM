@@ -525,6 +525,30 @@ class SpaceChecks(unittest.TestCase):
         self.wait_state('s.pages.stage === 3 && s.pages.left')
         expect(self.page.locator('.paper-veil')).to_have_css('opacity', '1')
 
+    def test_open_acervo_trembles_to_be_pressed_again(self):
+        self.page.emulate_media(reduced_motion='no-preference')
+        self.page.set_viewport_size({'width': 480, 'height': 270}) # more frames per second
+        self.load('?debug&sinintro&sinparpadeo&sinsalida')
+        self.page.evaluate("window.__efedegam.drawer('C10_F04', true)")
+        self.wait_state('s.pages?.inviting')
+        self.page.wait_for_function('''() => {
+          const d = window.__efedegam.drawers.find((d) => d.id === 'C10_F04');
+          return !d.active && Math.abs(d.node.position.z - d.closedZ - d.offset) > 0.003;
+        }''', polling=30, timeout=60000)
+        self.assertIn('C10_F04', self.state()['openDrawers'], 'It trembles, it does not close')
+        # Looking around does not cancel the invitation: one press is enough.
+        self.page.mouse.move(240, 200)
+        self.page.mouse.down()
+        self.page.mouse.move(270, 200, steps=4)
+        self.page.mouse.up()
+        self.wait_state('s.selected === null')
+        self.assertTrue(self.state()['pages']['inviting'])
+        self.press_drawer('C10_F04')
+        # First the whole archive rumbles; then, the storm.
+        self.wait_state('s.pages.rumbling')
+        self.assertFalse(self.state()['pages']['inviting'])
+        self.wait_state('s.pages.stage === 3 && s.pages.left && !s.pages.rumbling')
+
     def test_drawer_trembles_and_smoke_follows_the_cursor(self):
         self.page.emulate_media(reduced_motion='no-preference')
         self.load('?debug&sinintro&sinparpadeo')

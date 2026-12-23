@@ -5,8 +5,10 @@ import { TALE, ENDING, MORAL } from "./tale.js";
 /**
  * ACERVO: the drawer that keeps the library. Opened, it blows up: pages torn
  * from a book are shot out of it, hit walls and ceiling, glide and end up on
- * the carpet. Pressed again, a gale of paper fills the room, slaps against
- * the visitor's eyes and opens the owner's library.
+ * the carpet. Pressed again, the whole archive rumbles for a second and
+ * pages burst out of every drawer, like the letters that find their way into
+ * the Dursleys' house in the first Harry Potter film. They fill the room,
+ * slap against the visitor's eyes and open the owner's library.
  *
  * Every page is a real sheet, bent and with two printed faces. Its whole
  * flight is a function of time worked out by the GPU: nothing is simulated
@@ -110,6 +112,7 @@ function printedPages() {
 const FLIGHT = /* glsl */ `
   attribute vec3 aSpeed;  // how it is thrown out of the drawer (m/s)
   attribute vec4 aSeed;
+  attribute vec3 aFrom;   // the drawer it comes out of
   attribute vec4 aLife;   // birth in the blast (or in the storm, x < 0); slap: x, y, moment
   uniform float uTime, uStorm, uRetreat, uShadow;
   uniform vec3 uMouth, uRoomMin, uRoomMax, uEye, uLook;
@@ -139,7 +142,7 @@ const FLIGHT = /* glsl */ `
     float drag = 1.5 + 1.3 * aSeed.y, run = (1.0 - exp(-drag * t)) / drag;
     float calm = 1.0 - exp(-1.3 * t), sway = t * (1.7 + 1.1 * aSeed.z) + aSeed.x * 40.0;
     vec3 side = vec3(cos(aSeed.x * 50.0), 0.0, sin(aSeed.x * 50.0));
-    vec3 p = uMouth + (aSeed.yzw - 0.5) * vec3(0.34, 0.07, 0.12) + aSpeed * run;
+    vec3 p = aFrom + (aSeed.yzw - 0.5) * vec3(0.34, 0.07, 0.12) + aSpeed * run;
     float sink = (0.42 + 0.3 * aSeed.z) * (t - (1.0 - exp(-1.6 * t)) / 1.6);
     p.y -= sink;
     float rest = 0.006 + 0.03 * aSeed.w * aSeed.w;
@@ -157,7 +160,7 @@ const FLIGHT = /* glsl */ `
     mat3 flat_ = spin(vec3(0.0, 1.0, 0.0), aSeed.y * 6.28) * mat3(1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, aSeed.x > 0.5 ? 1.0 : -1.0, 0.0);
     float bend = mix(5.5 * sin(t * 9.0 + aSeed.x * 30.0) * exp(-t * 0.9) + 2.6 * sin(sway * 1.3), 1.6 * (aSeed.z - 0.3), down);
     // The storm: everything is lifted into a whirl around the visitor.
-    float w = uStorm <= 0.0 ? 0.0 : late ? smoothstep(0.12, 0.9, t) : smoothstep(0.0, 0.9, uStorm - 0.25 - 0.9 * aSeed.z);
+    float w = uStorm <= 0.0 ? 0.0 : late ? smoothstep(0.2, 1.15, t) : smoothstep(0.0, 0.9, uStorm - 0.25 - 0.9 * aSeed.z);
     if (w > 0.0) {
       float a = aSeed.x * 6.283 + uStorm * (2.6 + 2.6 * aSeed.y) + uStorm * uStorm * 0.35;
       float far = mix(3.1, 0.75 + 1.3 * aSeed.z, smoothstep(0.3, 3.0, uStorm)) * (0.75 + 0.5 * aSeed.w);
@@ -232,7 +235,8 @@ function sheets(drawer, coarse) {
   for (let i = 0; i < count; i++) {
     const late = i >= BLAST;
     // Out of the drawer: forwards, open like a fan, most of them upwards.
-    v.set((rand() - 0.5) * 1.7, -0.25 + rand() * 1.05, 0.55 + rand() * 0.75)
+    // In the storm they come from everywhere: straight out, evenly.
+    v.set((rand() - 0.5) * (late ? 1.1 : 1.7), late ? (rand() - 0.42) * 0.9 : -0.25 + rand() * 1.05, 0.55 + rand() * 0.75)
       .normalize()
       .multiplyScalar(late ? 6 + rand() * 9 : 3.5 + Math.pow(rand(), 0.7) * 9.5)
       .toArray(speed, i * 3);
@@ -254,6 +258,7 @@ function sheets(drawer, coarse) {
   }
   geo.setAttribute("aSpeed", new THREE.InstancedBufferAttribute(speed, 3));
   geo.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seed, 4));
+  geo.setAttribute("aFrom", new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3));
   geo.setAttribute("aLife", new THREE.InstancedBufferAttribute(life, 4));
   geo.instanceCount = BLAST;
   geo.userData = { all: count };
@@ -283,6 +288,8 @@ export function createPages(scene, drawer, uniforms, { bounds, travel, onLeave }
     uRevealPower: uniforms.uRevealPower,
   };
   const geometry = sheets(drawer, matchMedia("(pointer: coarse)").matches);
+  const from = geometry.attributes.aFrom;
+  for (let i = 0; i < from.count; i++) from.setXYZ(i, mouth.x, mouth.y, mouth.z);
   const paper = new THREE.Mesh(
     geometry,
     new THREE.ShaderMaterial({
@@ -365,11 +372,23 @@ export function createPages(scene, drawer, uniforms, { bounds, travel, onLeave }
       geometry.instanceCount = BLAST;
       group.visible = true;
     },
-    /** It was pressed again. */
-    storm(now, instant = false) {
+    /**
+     * It was pressed again.
+     * @param places  where they burst from, in the order they give way
+     * @param wait    ms of rumble before the first one
+     */
+    storm(now, { instant = false, places = [], wait = 0 } = {}) {
       if (stage !== 1 || retreatAt) return;
       stage = 2;
-      stormAt = instant ? now - 1e5 : now;
+      stormAt = instant ? now - 1e5 : now + wait;
+      // The first pages come from the first drawers that burst; then, from all.
+      const life = geometry.attributes.aLife;
+      for (let i = BLAST; places.length && i < from.count; i++) {
+        const open = Math.min(1, (0.12 - life.getX(i)) / 0.6);
+        const at = places[Math.floor(rand() * places.length * open)];
+        from.setXYZ(i, at.x, at.y, at.z);
+      }
+      from.needsUpdate = true;
       geometry.instanceCount = geometry.userData.all;
       document.body.classList.add("ivy-invasion"); // the interface steps aside
     },
@@ -391,7 +410,7 @@ export function createPages(scene, drawer, uniforms, { bounds, travel, onLeave }
       camera.getWorldPosition(U.uEye.value);
       camera.getWorldDirection(U.uLook.value);
       if (stage === 1) return U.uTime.value < SETTLED;
-      const t = (U.uStorm.value = Math.max(1e-3, (now - stormAt) / 1000));
+      const t = (U.uStorm.value = Math.max(0, (now - stormAt) / 1000));
       const tall = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
       U.uView.value.set(tall * camera.aspect, tall);
       veil.style.opacity = String(Math.min(1, Math.max(0, (t - VEIL[0]) / (VEIL[1] - VEIL[0]))));

@@ -485,6 +485,21 @@ export function createSound() {
           tone(when, { freq: 150 + Math.random() * 30, gain: 0.02 * swell, length: 0.04 });
         }
     },
+    /** The whole archive shaking, harder and harder, for `length` seconds. */
+    rumble(length) {
+      if (!live()) return;
+      const t = ctx.currentTime;
+      for (let at = 0; at < length + 0.5; at += 0.09) {
+        const k = Math.min(1, at / length);
+        tone(t + at, { freq: 34 + 14 * k, gain: 0.03 + 0.1 * k * k, length: 0.22 });
+        burst(t + at, { freq: 90 + 60 * k, q: 0.7, gain: 0.05 + 0.13 * k * k, length: 0.16, type: "lowpass" });
+      }
+      // Metal fronts knocking on their frames, ever more of them.
+      for (let i = 0; i < 90; i++) {
+        const k = Math.sqrt(Math.random());
+        burst(t + k * (length + 0.1), { freq: 700 + Math.random() * 1500, q: 2, gain: 0.07 * k * k * Math.random(), length: 0.03 });
+      }
+    },
     /** The «Ctrl» key: down and up of a mechanical switch. */
     keyClick(down = true) {
       if (!live()) return;

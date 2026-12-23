@@ -118,16 +118,20 @@ function setOffset(d, value) {
 /*
  * A drawer that can be opened says so by itself: it trembles, as if
  * something pushed from inside, once the camera is in front of it and every
- * few seconds until it is pressed.
+ * few seconds until it is pressed. ACERVO, open and with its pages in the
+ * air, trembles again: pressed once more, it leads to the library.
  */
 const TREMBLE = { length: 620, every: 3800 };
+const inviting = (d) => d?.special?.kind === "pages" && isOpen(d) && pages?.stage === 1 && !pages.closing;
 let trembleTimer = 0,
   trembling = null; // { d, start }
 function tremble(d, after = 250) {
   clearTimeout(trembleTimer);
   if (!d || reduced.matches) return;
   trembleTimer = setTimeout(() => {
-    if (selected !== d || isOpen(d) || d.active || projectDialog.open) return;
+    const again = inviting(d);
+    if (!again && (selected !== d || isOpen(d) || d.active || projectDialog.open)) return;
+    if (again && (aboutOpen || d.active || projectDialog.open)) return tremble(d, 600); // it waits
     if (!journey) {
       trembling = { d, start: performance.now() };
       sound.rattle();
@@ -144,8 +148,12 @@ function stepTremble(time) {
   const still = t >= 1 || d.active;
   // Two pushes, the second weaker.
   const push = still ? 0 : t < 0.5 ? Math.sin(t * 2 * Math.PI) : 0.6 * Math.sin((t - 0.5) * 2 * Math.PI);
-  const x = 0.0042 * push * Math.sin((time - start) * 0.095),
-    z = 0.013 * push * (0.75 + 0.25 * Math.sin((time - start) * 0.12));
+  // Open, it is seen from farther and among flying pages: it shakes wider,
+  // and is tugged inwards.
+  const beat = time - start;
+  const [x, z] = isOpen(d)
+    ? [0.022 * push * Math.sin(beat * 0.075), -0.075 * Math.abs(push) * (0.6 + 0.4 * Math.sin(beat * 0.09))]
+    : [0.0042 * push * Math.sin(beat * 0.095), 0.013 * push * (0.75 + 0.25 * Math.sin(beat * 0.12))];
   d.node.position.x = d.closedX + x;
   d.node.position.z = d.closedZ + d.offset + z;
   offsetData[d.index] = d.offset + z;
@@ -153,6 +161,34 @@ function stepTremble(time) {
   offsetTexture.needsUpdate = true;
   if (still) trembling = null;
   return !still;
+}
+/*
+ * ACERVO, second press: something big and heavy is coming. For a second the
+ * whole archive shakes, harder and harder; then it bursts (stormPages).
+ */
+const RUMBLE = 1000; // ms
+let rumbling = null; // { start }
+/** One step of the rumble; true while it lasts. */
+function stepRumble(time) {
+  if (!rumbling) return false;
+  const t = Math.max(0, time - rumbling.start),
+    grow = Math.min(1, t / RUMBLE);
+  // It swells up to the burst, and fades while the pages come out.
+  const force = t < RUMBLE ? 0.12 + 0.88 * grow * grow : Math.max(0, 1 - (t - RUMBLE) / 1500);
+  drawers.forEach((d, i) => {
+    // Each one at its own pace: heavy knocks, not a hum.
+    const pace = 0.055 + 0.03 * ((i * 0.618) % 1),
+      phase = i * 2.4;
+    const x = 0.018 * force * Math.sin(t * pace * 1.27 + phase * 1.7),
+      z = 0.095 * force * Math.max(0, Math.sin(t * pace + phase));
+    d.node.position.x = d.closedX + x;
+    d.node.position.z = d.closedZ + d.offset + z;
+    offsetData[d.index] = d.offset + z;
+    offsetData[d.index + drawers.length] = x;
+  });
+  offsetTexture.needsUpdate = true;
+  if (!force) rumbling = null;
+  return Boolean(rumbling);
 }
 /*
  * Drawers run on ball-bearing slides: a hand pulls them along a smooth
@@ -354,7 +390,7 @@ function focusDrawer(d, { keys = true } = {}) {
   );
   travelTo({ position, quaternion: target });
   if (keys) $("#toggleDrawer").focus({ preventScroll: true });
-  tremble(isOpen(d) ? null : d);
+  tremble(isOpen(d) && !inviting(d) ? null : d, inviting(d) ? 1200 : undefined);
   announce(
     `Cajón «${d.special.name}» seleccionado. Púlsalo para ${isOpen(d) ? "cerrarlo" : "abrirlo"}.`,
   );
@@ -460,6 +496,7 @@ function blowPages(d) {
   loadPages().then(() => {
     if (!pages || !isOpen(d) || (pages.stage && !pages.closing)) return;
     pages.blow(performance.now(), reduced.matches);
+    tremble(d, 2400); // after the last shock: «press me again»
     if (!reduced.matches) {
       sound.pages(false);
       setTimeout(() => quake(d, 1), 90);
@@ -486,13 +523,44 @@ function quake(d, force) {
     }, far * 110);
   }
 }
-/** Second press: a gale of paper, and the library opens. */
-function stormPages() {
-  if (pages?.stage !== 1) return;
-  const d = selected;
-  pages.storm(performance.now(), reduced.matches);
-  sound.pages(true);
-  if (!reduced.matches) [0, 500, 950, 1350].forEach((ms, i) => setTimeout(() => quake(d, 0.8 + i * 0.3), ms));
+/** Second press: it all rumbles, the pages burst out, the library opens. */
+function stormPages(d) {
+  if (!inviting(d)) return;
+  clearTimeout(trembleTimer);
+  const now = performance.now(),
+    calm = reduced.matches;
+  // Every drawer gives way, in a wave from this one and a little at random.
+  const order = drawers
+    .map((one) => ({
+      one,
+      far: Math.hypot(one.node.position.x - d.node.position.x, one.node.position.y - d.node.position.y) + Math.random() * 1.6,
+    }))
+    .sort((a, b) => a.far - b.far)
+    .map(({ one }) => one);
+  pages.storm(now, {
+    instant: calm,
+    wait: RUMBLE,
+    places: order.map((one) => {
+      const at = one.node.getWorldPosition(new THREE.Vector3());
+      at.z += 0.05;
+      return at;
+    }),
+  });
+  if (!calm) {
+    trembling = null;
+    rumbling = { start: now };
+    sound.rumble(RUMBLE / 1000);
+    order.forEach((one, i) =>
+      setTimeout(() => {
+        // The named ones only jump: their contents (the bust…) stay inside.
+        if (!one.special && i % 3 === 0) animateDrawer(one, config.drawerTravel * (0.35 + Math.random() * 0.6));
+        one.v += 1.1 + Math.random() * 1.3; // burst open from inside
+        one.active = true;
+        invalidate();
+      }, RUMBLE + (i / order.length) * 600),
+    );
+    setTimeout(() => sound.pages(true), RUMBLE - 80);
+  }
   setSelected(null);
   returnPose = null;
   navigation.setEnabled(false);
@@ -500,8 +568,8 @@ function stormPages() {
   const quaternion = new THREE.Quaternion().setFromRotationMatrix(
     new THREE.Matrix4().lookAt(position, new THREE.Vector3(0.7, 1.45, 0), camera.up),
   );
-  travelTo({ position, quaternion }, 2200);
-  announce("Un vendaval de hojas llena la sala. Después se abre la biblioteca.");
+  travelTo({ position, quaternion }, RUMBLE + 300);
+  announce("El archivo entero tiembla y de todos los cajones salen hojas. Después se abre la biblioteca.");
 }
 /** Whether the room is being left: nothing else can be pressed. */
 const leaving = () => ivy?.stage >= 2 || pages?.stage >= 2;
@@ -622,7 +690,7 @@ function tap(clientX, clientY) {
     if (d.special) {
       if (selected === d && d.special.kind === "plant" && ivy?.stage === 1)
         invadeRoom();
-      else if (selected === d && d.special.kind === "pages" && pages?.stage === 1 && isOpen(d)) stormPages();
+      else if (inviting(d)) stormPages(d); // even after looking around
       else if (selected === d) {
         const open = !isOpen(d);
         setSelectedDrawer(open);
@@ -919,6 +987,7 @@ function renderFrame(time) {
     }
   }
   if (stepTremble(time)) drawerMoving = true;
+  if (stepRumble(time)) drawerMoving = true;
   if (ivy && ivy.update(time)) drawerMoving = true;
   if (pages?.update(time, camera)) drawerMoving = true;
   // The light switch: tubes going out (or coming on) one by one.
@@ -2242,7 +2311,7 @@ export function getRoomState() {
       created: sound.created,
       running: sound.running,
     },
-    pages: pages ? { stage: pages.stage, count: pages.count, left: ivyLeft } : null,
+    pages: pages ? { stage: pages.stage, count: pages.count, inviting: drawers.some(inviting), rumbling: Boolean(rumbling), left: ivyLeft } : null,
     ivy: ivy ? { stage: ivy.stage, leaves: ivy.leaves, left: ivyLeft } : null,
     labels: labelCount,
     building: Boolean(reveal && !reveal.finished),
