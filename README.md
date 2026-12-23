@@ -83,6 +83,10 @@ python3 tests/check_space.py
 
 Cada programa inicia y cierra un servidor local. El primero comprueba la entrada directa a la sala, las fichas sin JavaScript, móvil y la redirección antigua. El segundo verifica cámara, movimiento, límites, selección real del modelo, fichas, tacto y recuperación ante fallos de WebGL. La prueba 3D usa renderizado por software; no demuestra rendimiento en teléfonos físicos.
 
+## Buscadores
+
+En la cabecera de `index.html` están la descripción que suele mostrar Google, la dirección oficial (`canonical`), la ficha del autor (JSON-LD: solo nombre, sin datos de contacto) y las etiquetas para compartir el enlace, con la foto `assets/social/sala.jpg` (1200 × 630). El título es solo «EFEDEGAM», por decisión del propietario. `sitemap.xml` se envía desde Google Search Console; no hay `robots.txt` porque en una subcarpeta los buscadores lo ignoran. Las fichas de ejemplo llevan `data-nosnippet` para que no aparezcan como resumen: quítalo cuando haya proyectos reales. Si cambia la dirección de la web, hay que cambiarla en `index.html`, `espacio.html`, `sitemap.xml` y `tests/check_site.py`.
+
 ## Modelo, privacidad y publicación
 
 Consulta [ESPACIO_INTERACTIVO.md](docs/ESPACIO_INTERACTIVO.md) para los controles, el horneado, la calibración y las limitaciones. El `.blend` original permanece fuera del repositorio. Three.js 0.180.0 y las fuentes se sirven localmente, sin CDN, rastreo ni claves. La luz difusa es la de Cycles; los brillos y el terciopelo de la moqueta se calibran contra el render de referencia.

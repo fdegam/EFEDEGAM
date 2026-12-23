@@ -3,8 +3,10 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+import json
 import shutil
 import unittest
+import xml.etree.ElementTree as ET
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -57,6 +59,26 @@ class WebsiteChecks(unittest.TestCase):
         expect(self.page.locator('script[type=module]')).to_have_attribute('src', 'scripts/space/app.js')
         self.assertEqual(self.page.locator('.portfolio-link, .nav, #homeView, #aboutView').count(), 0)
         self.assertEqual(self.page.locator('a[href="espacio.html"]').count(), 0)
+
+    def test_search_engines_can_tell_whose_site_it_is(self):
+        home = 'https://fdegam.github.io/EFEDEGAM/'
+        meta = lambda key: self.page.locator(f'meta[name="{key}"], meta[property="{key}"]').get_attribute('content')
+        self.assertEqual(self.page.locator('link[rel=canonical]').get_attribute('href'), home)
+        self.assertEqual(self.page.locator('meta[name=robots]').count(), 0)
+        self.assertIn('EFEDEGAM', meta('description'))
+        self.assertLessEqual(len(meta('description')), 160)
+        self.assertEqual(meta('og:description'), meta('description'))
+        self.assertEqual(self.page.locator('h1').count(), 1)
+        self.assertIn('EFEDEGAM', self.page.locator('h1').inner_text())
+        card = json.loads(self.page.locator('script[type="application/ld+json"]').inner_text())
+        self.assertEqual((card['url'], card['mainEntity']['alternateName']), (home, 'EFEDEGAM'))
+        # Only the name is public: no address, mail or telephone.
+        self.assertEqual(set(card['mainEntity']), {'@type', 'name', 'alternateName', 'url'})
+        # The sample cards are not what a search result should quote.
+        expect(self.page.locator('#fallbackProjects')).to_have_attribute('data-nosnippet', '')
+        self.assertTrue((ROOT / meta('og:image').removeprefix(home)).is_file())
+        places = [e.text for e in ET.parse(ROOT / 'sitemap.xml').getroot().iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
+        self.assertEqual(places, [home])
 
     def test_projects_readable_without_javascript(self):
         expect(self.page.locator('#sceneError')).to_be_visible()

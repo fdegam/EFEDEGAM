@@ -6,9 +6,38 @@
     <meta name="theme-color" content="#e9eae4" />
     <meta
       name="description"
-      content="Explora la sala de archivadores de EFEDEGAM y descubre sus proyectos."
+      content="EFEDEGAM, el portfolio de Carlos Fernández Gámez: arquitectura, fotomontaje, dibujo y objetos en una sala de archivo 3D que se recorre."
     />
     <title>EFEDEGAM</title>
+    <!-- For search engines, and for links shared in messages (README.md). -->
+    <link rel="canonical" href="https://fdegam.github.io/EFEDEGAM/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="EFEDEGAM" />
+    <meta property="og:locale" content="es_ES" />
+    <meta property="og:title" content="EFEDEGAM" />
+    <meta property="og:description" content="EFEDEGAM, el portfolio de Carlos Fernández Gámez: arquitectura, fotomontaje, dibujo y objetos en una sala de archivo 3D que se recorre." />
+    <meta property="og:url" content="https://fdegam.github.io/EFEDEGAM/" />
+    <meta property="og:image" content="https://fdegam.github.io/EFEDEGAM/assets/social/sala.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="La sala de archivo de EFEDEGAM: una pared de cajones y, en el centro, el Modulor hecho de puntos de luz." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "ProfilePage",
+        "url": "https://fdegam.github.io/EFEDEGAM/",
+        "name": "EFEDEGAM",
+        "inLanguage": "es",
+        "description": "EFEDEGAM, el portfolio de Carlos Fernández Gámez: arquitectura, fotomontaje, dibujo y objetos en una sala de archivo 3D que se recorre.",
+        "mainEntity": {
+          "@type": "Person",
+          "name": "Carlos Fernández Gámez",
+          "alternateName": "EFEDEGAM",
+          "url": "https://fdegam.github.io/EFEDEGAM/"
+        }
+      }
+    </script>
     <link rel="icon" href="assets/icons/bust-v3-32.png" sizes="32x32" type="image/png" />
     <link rel="icon" href="assets/icons/bust-v3-64.png" sizes="64x64" type="image/png" />
     <link rel="apple-touch-icon" href="assets/icons/bust-v3-180.png" />
@@ -95,7 +124,9 @@
       ></span>
     </button>
     <main>
-      <h1 class="sr-only">Explora la sala de EFEDEGAM</h1>
+      <h1 class="sr-only">
+        EFEDEGAM, portfolio de Carlos Fernández Gámez
+      </h1>
       <div id="sceneViewport" class="scene-viewport" aria-busy="false">
         <img
           id="scenePoster"
@@ -191,7 +222,7 @@
           <button id="retryScene" class="js-only" type="button">
             Reintentar la sala
           </button>
-          <div id="fallbackProjects" class="fallback-projects">
+          <div id="fallbackProjects" class="fallback-projects" data-nosnippet>
             <!-- PROJECT_FALLBACK:start -->
 
             <details>
