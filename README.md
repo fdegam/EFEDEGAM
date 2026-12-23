@@ -2,7 +2,7 @@
 
 La sala 3D **es el portfolio**. Se carga directamente al entrar en la web, desde `index.html`, sin portada ni menú de acceso. Usa el espacio aportado en Blender, su cámara de referencia y **la luz calculada por Cycles**, horneada en texturas.
 
-Al entrar, una secuencia cinematográfica recorre la sala: espacio, EFEDEGAM, aceleración y frenazo frente al archivo. Los 156 cajones se abren y se cierran. El cajón «Proyectos 023» contiene seis fichas de ejemplo; otros cinco cajones tienen nombre (El vacío 099, Plantimanía, Película analógica, Teléfono, Acervo). Plantimanía suelta una hiedra pixelada que invade la sala y lleva a la web de Plantimanía; Acervo revienta en hojas arrancadas de un libro, vuelve a vibrar y, al pulsarlo otra vez, lleva a la biblioteca; los demás tienen su contenido pendiente. Los trabajos y textos siguen siendo provisionales.
+Al entrar, una secuencia cinematográfica recorre la sala: espacio, EFEDEGAM, aceleración y frenazo frente al archivo. Los 156 cajones se abren y se cierran. El cajón «Proyectos 023» contiene seis fichas de ejemplo; otros cinco cajones tienen nombre (El vacío 099, Plantimanía, Película analógica, Teléfono, Acervo). Plantimanía suelta una enredadera dibujada a línea que invade la sala y lleva a la web de Plantimanía; Acervo revienta en hojas arrancadas de un libro, vuelve a vibrar y, al pulsarlo otra vez, lleva a la biblioteca; los demás tienen su contenido pendiente. Los trabajos y textos siguen siendo provisionales.
 
 ## Desarrollo local
 
@@ -37,7 +37,7 @@ Si el dispositivo no puede mostrar WebGL, las mismas fichas se pueden consultar 
 | `scripts/space/human-points.js`     | Nube de puntos de la figura, calculada en un _worker_       |
 | `scripts/space/glow.js`             | Halo de los paneles de luz del techo                        |
 | `scripts/space/smoke.js`            | Humo que el cursor mueve en las nubes de puntos             |
-| `scripts/space/sound.js`            | Sonido sintetizado: fluorescentes, cajones, hiedra, figura  |
+| `scripts/space/sound.js`            | Sonido sintetizado: fluorescentes, cajones, enredadera, figura  |
 | `scripts/space/orb.js`              | Bola líquida azul de la entrada (mantener pulsado)          |
 | `scripts/space/pages.js`            | Acervo: hojas de papel en 3D que llevan a la biblioteca     |
 | `scripts/space/tale.js`             | Texto de las hojas: «Caperucita roja» (Perrault, trad. 1883) |

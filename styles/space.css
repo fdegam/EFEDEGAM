@@ -1039,7 +1039,6 @@ body.lights-off .space-edition {
 
 /* PLANTIMANÍA: the ivy grows over the camera, then the screen turns the
    Plantimanía site's green (#47622f, paper grain) before opening it. */
-.ivy-overlay,
 .ivy-veil {
   position: fixed;
   inset: 0;
@@ -1048,9 +1047,6 @@ body.lights-off .space-edition {
   height: 100%;
   pointer-events: none;
   opacity: 0;
-}
-.ivy-overlay {
-  image-rendering: pixelated;
 }
 .ivy-veil {
   z-index: 31;

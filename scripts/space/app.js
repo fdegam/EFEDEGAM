@@ -20,7 +20,7 @@ import {
   lightsState,
   sharedUniforms,
 } from "./reveal.js";
-import { createIvy, PLANTIMANIA_URL } from "./ivy.js";
+import { BURN_STEPS, createIvy, PLANTIMANIA_URL } from "./ivy.js";
 import { createFigure, FRONT } from "./figure.js";
 import { createSmoke } from "./smoke.js";
 import { addDrawerLabels } from "./labels.js";
@@ -335,7 +335,7 @@ function updatePanel() {
       : "Abre el cajón para descubrir las carpetas del archivo."
     : plantKind
       ? open
-        ? "La hiedra se escapa. Vuelve a pulsar el cajón para dejarla crecer."
+        ? "La enredadera se escapa. Vuelve a pulsar el cajón para dejarla crecer."
         : "Abre el cajón: algo crece dentro."
       : pagesKind
         ? open
@@ -375,6 +375,8 @@ function focusDrawer(d, { keys = true } = {}) {
   if (!selected) returnPose = pose();
   setSelected(d);
   if (d.special.kind === "pages") loadPages();
+  // The ivy is drawn up once the camera has arrived, before it is needed.
+  if (d.special.kind === "plant") setTimeout(() => selected === d && ivy?.prepare(), 1000);
   const center = d.node.getWorldPosition(new THREE.Vector3());
   center.z -= d.offset;
   const position = center.clone();
@@ -450,8 +452,8 @@ function setSelectedDrawer(open) {
     invalidate();
     announce(
       open
-        ? "Plantimanía: una hiedra pixelada sale del cajón y trepa por los cajones vecinos. Vuelve a pulsar el cajón para dejarla crecer."
-        : "Cajón cerrado. La hiedra vuelve a su sitio.",
+        ? "Plantimanía: una enredadera dibujada a línea sale del cajón y trepa por los cajones vecinos. Vuelve a pulsar el cajón para dejarla crecer."
+        : "Cajón cerrado. La enredadera vuelve a su sitio.",
     );
     return;
   }
@@ -592,7 +594,7 @@ function invadeRoom() {
   );
   travelTo({ position, quaternion: target }, 3200);
   announce(
-    "La hiedra invade la sala y lo cubre todo de verde. Después se abre Plantimanía.",
+    "La enredadera invade la sala, las luces del techo se funden una a una y todo acaba en verde. Después se abre Plantimanía.",
   );
 }
 const leaveForPlantimania = () => leaveFor(PLANTIMANIA_URL);
@@ -988,11 +990,15 @@ function renderFrame(time) {
   }
   if (stepTremble(time)) drawerMoving = true;
   if (stepRumble(time)) drawerMoving = true;
-  if (ivy && ivy.update(time)) drawerMoving = true;
+  // The ivy, and the ceiling tubes it burns out as it spreads.
+  if (ivy?.stage) {
+    if (ivy.update(time)) drawerMoving = true;
+    lightsChanging = true;
+  }
   if (pages?.update(time, camera)) drawerMoving = true;
   // The light switch: tubes going out (or coming on) one by one.
   if ((!reveal || reveal.finished) && lightsChanging)
-    lightsChanging = updateLights(time);
+    lightsChanging = updateLights(time, ivy?.tubes);
   if (lightsChanging) drawerMoving = true;
   if (figure) {
     const state = revealState();
@@ -1006,7 +1012,7 @@ function renderFrame(time) {
       luminous:
         reveal && !reveal.finished
           ? 1 - (state.power - 0.1) / 0.9
-          : Math.min(1, Math.max(0, (1 - state.power) / 0.97)),
+          : Math.min(1, Math.max(0, (1 - state.power) / 0.97)) * (1 - 0.65 * (ivy?.taken ?? 0)),
       reduced: reduced.matches,
       part: aboutOpen ? 0 : 1,
       // Over the white scene, light would not be seen: the points are ink.
@@ -1068,7 +1074,6 @@ function renderFrame(time) {
   updateHotspots();
   if (part?.amount > 0) stage.render(scene, camera, part.amount, revealState().power, part.zone === "cabeza" ? 0.25 : 1.3);
   else renderer.render(scene, camera);
-  ivy?.render(renderer, camera); // the pixelated ivy, as a mosaic on top
   if (aboutOpen && part && part.zone !== "cabeza") placeAboutLine();
   if (moving || journey || drawerMoving || intro) invalidate();
 }
@@ -1481,7 +1486,10 @@ async function start() {
     const plantDrawer = drawers.find((d) => d.special?.kind === "plant");
     if (plantDrawer)
       ivy = createIvy(scene, plantDrawer, sharedUniforms, {
+        renderer,
+        camera,
         onGreen: leaveForPlantimania,
+        onBurn: (panel, duration) => sound.flicker({ panels: [panel], steps: BURN_STEPS, duration }),
       });
     figure = createFigure(FIGURE_AT, (await figurePoints) ?? undefined, smoke);
     figure.object.layers.set(FRONT); // sharp in front of the stage
@@ -1517,7 +1525,11 @@ async function start() {
         camera,
         drawers,
         /** Freeze the PLANTIMANÍA ivy at `seconds` (debug only). */
-        ivyAt: (seconds) => ivy?.at(seconds),
+        ivyAt: (seconds) => {
+          ivy?.at(seconds);
+          lightsChanging = Boolean(ivy);
+          invalidate();
+        },
         /** Open or close a drawer by id, e.g. `drawer("C11_F05", true)` (debug only). */
         drawer(id, open = true) {
           const d = drawerById.get(id);
@@ -2319,7 +2331,7 @@ export function getRoomState() {
     },
     keys: keys3d?.state ?? null, // how far down each key is, 0-1
     pages: pages ? { stage: pages.stage, count: pages.count, inviting: drawers.some(inviting), rumbling: Boolean(rumbling), left: ivyLeft } : null,
-    ivy: ivy ? { stage: ivy.stage, leaves: ivy.leaves, left: ivyLeft } : null,
+    ivy: ivy ? { stage: ivy.stage, strokes: ivy.strokes, left: ivyLeft } : null,
     labels: labelCount,
     building: Boolean(reveal && !reveal.finished),
     cameras: cameraWall?.state ?? null,

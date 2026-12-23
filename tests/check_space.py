@@ -491,7 +491,13 @@ class SpaceChecks(unittest.TestCase):
         self.key('#toggleDrawer')
         state = self.state()
         self.assertEqual(state['ivy']['stage'], 1)
-        self.assertGreater(state['ivy']['leaves'], 20000)
+        self.assertGreater(state['ivy']['strokes'], 20000)
+        # It burns out the first ceiling tubes; closing the drawer undoes it all.
+        self.wait_state('s.lights.power < 0.97')
+        self.key('#toggleDrawer')
+        self.wait_state('s.ivy.stage === 0 && s.lights.power === 1')
+        self.key('#toggleDrawer')
+        self.wait_state('s.ivy.stage === 1 && s.lights.power < 0.97')
         # Pressing the open drawer again lets the ivy take the room.
         point = self.page.evaluate("async () => (await import('./scripts/space/app.js')).getRoomState().drawerScreen('C04_F09')")
         self.page.mouse.click(point['x'] - 40, point['y'] + 10)
@@ -499,6 +505,7 @@ class SpaceChecks(unittest.TestCase):
         # With reduced motion it reaches the green at once; ?sinsalida keeps
         # the test here instead of opening the Plantimanía site.
         self.wait_state('s.ivy.left')
+        self.assertLess(self.state()['lights']['power'], 0.02) # every tube is out
         expect(self.page.locator('.ivy-veil')).to_have_css('opacity', '1')
 
     def test_acervo_blows_pages_and_opens_the_library(self):

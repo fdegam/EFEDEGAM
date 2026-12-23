@@ -53,6 +53,8 @@ const L = {
   uLightsOn: { value: 1 },
   uPanelDelay: { value: new Array(PANELS).fill(0) },
   uPanelVary: { value: new Array(PANELS).fill(0.5) },
+  // What the ivy leaves of each tube as it burns them out (ivy.js).
+  uPanelBurn: { value: new Array(PANELS).fill(1) },
   // A random tube failing for a moment (every 10 s, scripts/space/app.js).
   uFlickerA: { value: -1 },
   uFlickerB: { value: -1 },
@@ -96,15 +98,19 @@ export function switchLights(on, now, instant = false) {
   return instant ? [] : [...L.uPanelDelay.value];
 }
 /** Advances the switch; returns true while tubes are still changing. */
-export function updateLights(now) {
+export function updateLights(now, burn = null) {
+  if (burn) for (let i = 0; i < PANELS; i++) L.uPanelBurn.value[i] = burn[i];
   const t = now - lights.start;
   L.uLightsTime.value = t;
-  let sum = 0;
+  let sum = 0,
+    left = 0; // of the tubes themselves: burnt out, not even the glimmer stays
   const f = now - flicker.start;
   L.uFlickerTime.value = f;
-  for (let i = 0; i < PANELS; i++)
-    sum += panelValue(i, t, lights.on) * flickerValue(i, f);
-  U.uRevealPower.value = DARK + (1 - DARK) * (sum / PANELS);
+  for (let i = 0; i < PANELS; i++) {
+    sum += panelValue(i, t, lights.on) * flickerValue(i, f) * L.uPanelBurn.value[i];
+    left += Math.min(1, L.uPanelBurn.value[i]);
+  }
+  U.uRevealPower.value = DARK * (0.15 + 0.85 * (left / PANELS)) + (1 - DARK) * (sum / PANELS);
   const flickering = f < FLICKER_MS + 50;
   if (!flickering && flicker.panels.length) {
     flicker.panels = [];
@@ -138,6 +144,7 @@ uniform float uLightsTime, uLightsOn, uFlickerA, uFlickerB, uFlickerTime;
 const float FLICKER_STEPS[${FLICKER_STEPS.length}] = float[${FLICKER_STEPS.length}](${FLICKER_STEPS.map((v) => v.toFixed(2)).join(", ")});
 uniform float uPanelDelay[${PANELS}];
 uniform float uPanelVary[${PANELS}];
+uniform float uPanelBurn[${PANELS}];
 const float ON_STEPS[8] = float[8](${ON_STEPS.map((v) => v.toFixed(2)).join(", ")});
 const float OFF_STEPS[8] = float[8](${OFF_STEPS.map((v) => v.toFixed(2)).join(", ")});
 int panelIndex(vec3 p) {
@@ -164,7 +171,7 @@ float panelSwitch(int i) {
 }
 float panelLight(vec3 p) {
   int i = panelIndex(p);
-  return panelSwitch(i) * panelFlicker(i);
+  return panelSwitch(i) * panelFlicker(i) * uPanelBurn[i];
 }
 `;
 

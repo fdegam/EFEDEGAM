@@ -2,7 +2,7 @@ import * as THREE from "three";
 
 /**
  * The two keys in the corner («Ctrl» and the sound), as real objects: a
- * sculpted cap with a dished top, standing on its switch. Pressed, the cap
+ * sculpted cap with a dished top, over its own shadow. Pressed, the cap
  * travels down and leans towards the finger; released, its spring brings it
  * back. They have a small canvas of their own, drawn only while they move.
  *
@@ -178,8 +178,6 @@ export async function createKeys(light, sound, { calm = () => false } = {}) {
   scene.add(ceiling, front);
 
   const cap = capGeometry();
-  const housing = new THREE.BoxGeometry(37, TRAVEL + 1, 41).translate(0, (TRAVEL + 1) / 2, 0);
-  const dark = new THREE.MeshStandardMaterial({ color: "#23262a", roughness: 0.6 });
   const svg = sound.querySelector("svg");
   const prints = {
     ctrl: word("Ctrl"),
@@ -189,7 +187,6 @@ export async function createKeys(light, sound, { calm = () => false } = {}) {
   const keys = [light, sound].map((button, i) => {
     const material = new THREE.MeshStandardMaterial({ map: i ? prints.on : prints.ctrl, vertexColors: true, roughness: 0.48 });
     const body = new THREE.Mesh(cap, material);
-    const base = new THREE.Mesh(housing, dark);
     // Under the cap: a shadow that gathers as it comes down.
     const shade = new THREE.Mesh(
       new THREE.PlaneGeometry(130, 130).rotateX(-Math.PI / 2),
@@ -210,16 +207,15 @@ export async function createKeys(light, sound, { calm = () => false } = {}) {
     );
     const group = new THREE.Group();
     group.position.x = (i - 0.5) * PITCH;
-    group.add(shade, base, body);
+    group.add(shade, body);
     scene.add(group);
-    return { button, body, base, shade, material, down: false, y: 0, v: 0, lean: [0, 0], at: [0, 0] };
+    return { button, body, shade, material, down: false, y: 0, v: 0, lean: [0, 0], at: [0, 0] };
   });
 
   const place = (key) => {
     const y = Math.min(1, key.y);
     key.body.position.y = 1.5 + TRAVEL * (1 - key.y);
     key.body.rotation.set(key.lean[1] * y, 0, -key.lean[0] * y);
-    key.base.scale.y = 1 - 0.75 * Math.max(0, y); // the switch goes in, too
     key.shade.material.uniforms.uDown.value = Math.max(0, y);
   };
   let frame = 0,
