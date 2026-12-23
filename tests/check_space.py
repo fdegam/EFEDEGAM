@@ -254,11 +254,49 @@ class SpaceChecks(unittest.TestCase):
         self.assertEqual(final['reveal']['lines'], 0)
         self.assertTrue(final['figure']['inScene'])
         self.assertGreater(final['figure']['points'], 20000)
-        self.assertFalse(final['wallTitle']['visible'])
+        self.assertFalse(final['title']['visible'])
+        self.assertFalse(final['title']['kept'], 'The mercury gives its memory back')
         self.assertGreater(start, 6, 'The entrance starts far from the archive')
         self.assertEqual(final['openDrawers'], [])
         expect(self.page.locator('#introTitle')).to_be_hidden()
         expect(self.page.locator('#lightSwitch')).to_be_visible()
+
+    def test_title_runs_together_in_mercury_behind_the_figure(self):
+        self.page.set_viewport_size({'width': 480, 'height': 270})
+        self.page.emulate_media(reduced_motion='no-preference')
+        self.page.goto(self.url + '/?debug&sinparpadeo', wait_until='domcontentloaded', timeout=180000)
+        self.wait_state('s.intro')
+        seen = self.page.evaluate("""async () => {
+          const { getRoomState } = await import('./scripts/space/app.js');
+          const { scene, renderer, camera, introAt, frame } = window.__efedegam;
+          const gl = renderer.getContext(), out = {};
+          const metal = scene.getObjectByName('Mercury_Title');
+          // How much of the picture the liquid changes, left, centre and right.
+          const shot = () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, d = new Uint8Array(w * h * 4);
+            renderer.render(scene, camera); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); return { w, h, d }; };
+          for (const ms of [1500, 3300, 6300]) {
+            introAt(ms); frame();
+            const visible = getRoomState().title.visible, a = shot();
+            metal.visible = false; const b = shot(); metal.visible = visible;
+            const parts = [0, 0, 0]; let edge = 0, all = 0;
+            for (let i = 0; i < a.d.length; i += 4) {
+              if (Math.abs(a.d[i] - b.d[i]) + Math.abs(a.d[i + 2] - b.d[i + 2]) < 40) continue;
+              const x = (i / 4) % a.w / a.w, y = Math.floor(i / 4 / a.w) / a.h;
+              parts[Math.min(2, Math.floor(x * 3))]++; all++;
+              if (x < 0.04 || x > 0.96 || y < 0.06 || y > 0.94) edge++;
+            }
+            out[ms] = { visible, parts, edge, all };
+          }
+          return out;
+        }""")
+        self.assertFalse(seen['1500']['visible'], 'Nothing yet while the wave runs')
+        self.assertGreater(seen['3300']['edge'], 20, 'It comes in from the edges')
+        self.assertEqual(seen['6300']['edge'], 0, 'Whole: all of it is in the letters')
+        self.assertTrue(all(p > 150 for p in seen['6300']['parts']), seen)
+        self.page.evaluate("document.querySelector('#skipIntro').click()")
+        state = self.state()
+        self.assertFalse(state['intro'])
+        self.assertFalse(state['title']['kept'], 'Skipping frees it, too')
 
     def test_skip_entrance(self):
         self.page.emulate_media(reduced_motion='no-preference')
@@ -369,6 +407,7 @@ class SpaceChecks(unittest.TestCase):
         self.assertTrue(state['entrance']['opened'])
         self.assertTrue(state['sound']['running'])
         self.assertIn('burst', state['sound']['intro']['played'], 'The burst is heard')
+        self.assertIn('liquid', state['sound']['intro']['played'], 'So is the mercury')
 
     def test_person_of_light_opens_about(self):
         self.load('?sinparpadeo')

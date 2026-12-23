@@ -23,6 +23,7 @@ import {
 import { BURN_STEPS, createIvy, PLANTIMANIA_URL } from "./ivy.js";
 import { prerender, warm } from "./departure.js";
 import { arrival, ground, QUAKE } from "./quake.js";
+import { createMercury, MERCURY } from "./mercury.js";
 import { createFigure, FRONT } from "./figure.js";
 import { createSmoke } from "./smoke.js";
 import { addDrawerLabels } from "./labels.js";
@@ -90,7 +91,7 @@ let pages = null; // ACERVO (scripts/space/pages.js), asked for when it is near
 let gone = false; // leaving for another page
 let ivyLeft = false; // tests: reached the green, stayed here (?sinsalida)
 let labelCount = 0; // stickers and name cards on the named drawers
-let wallTitle = null; // EFEDEGAM written across the archive, behind the figure
+let mercury = null; // EFEDEGAM in liquid metal, behind the figure (scripts/space/mercury.js)
 let reveal = null; // the archive building itself (scripts/space/reveal.js)
 const FIGURE_AT = new THREE.Vector3(0, 0, 3.35); // centre of the room
 
@@ -828,7 +829,7 @@ function updateHotspots() {
 /* Entrance: space, identity, acceleration, brake, interaction.         */
 /* ------------------------------------------------------------------ */
 const GATHER = [1000, 5000]; // ms: the figure gathering
-const INTRO = { hold: 2300, rush: 1250, brake: 1100 };
+const INTRO = { hold: 3100, rush: 1250, brake: 1100 };
 /** The construction's points and lines: made while the entrance waits. */
 function prepareReveal() {
   if (reveal && !reveal.finished) return;
@@ -845,7 +846,7 @@ function startIntro() {
   prepareReveal();
   // The entrance sound (burst, wave, tubes by zone) is anchored to this
   // instant: if the audio only starts later, it joins where the room is.
-  if (!reduced.matches) sound.intro(intro.start, BUILD_ZONES);
+  if (!reduced.matches) sound.intro(intro.start, { ...BUILD_ZONES, liquid: MERCURY });
   document.body.classList.add("is-intro");
   $("#introTitle").hidden = false;
   $("#skipIntro").hidden = false;
@@ -858,7 +859,9 @@ function finishIntro() {
   intro = null;
   reveal?.finish();
   reveal = null;
-  setWallTitle(0);
+  sound.dry();
+  mercury?.dispose();
+  mercury = null;
   camera.position.copy(to.position);
   camera.quaternion.copy(to.quaternion);
   drawers.forEach((d) => {
@@ -894,7 +897,7 @@ function updateIntro(time) {
     reveal?.update(total);
     camera.position.copy(from.position);
     camera.quaternion.copy(from.quaternion);
-    setWallTitle(0);
+    mercury?.update(total, { power: reveal ? revealState().power : 1 });
     return;
   }
   if (reveal && !reveal.finished) {
@@ -902,14 +905,6 @@ function updateIntro(time) {
     document.body.classList.add("intro-show-title");
   }
   const t = total - BUILD;
-  // 02 · Identity: EFEDEGAM appears on the archive, behind the figure; the
-  // rush carries the camera through the figure towards it.
-  setWallTitle(
-    t < hold + rush
-      ? Math.min(1, Math.max(0, (t - 500) / 900)) *
-          (1 - Math.min(1, Math.max(0, (t - hold) / (rush * 0.75))))
-      : 0,
-  );
   if (t < hold) {
     // 01 · The space: a slow, almost imperceptible advance.
     const k = smooth(t / hold);
@@ -949,6 +944,9 @@ function updateIntro(time) {
       d.active = true;
     }
   } else return finishIntro();
+  // 02 · Identity: EFEDEGAM runs together in mercury behind the figure; the
+  // rush carries the camera through both, and it lets go.
+  mercury?.update(total);
 }
 
 const figureFrustum = new THREE.Frustum();
@@ -968,45 +966,6 @@ function revealMeshes() {
       list.push(o);
   });
   return list;
-}
-/** EFEDEGAM across the archive wall, as a sign painted on air. */
-function createWallTitle() {
-  const c = document.createElement("canvas");
-  c.width = 2048;
-  c.height = 512;
-  const g = c.getContext("2d");
-  g.fillStyle = "#24382c";
-  g.textAlign = "center";
-  g.textBaseline = "alphabetic";
-  g.font = '700 300px "DM Sans", sans-serif';
-  g.letterSpacing = "-12px";
-  g.fillText("EFEDEGAM", 1024, 330);
-  g.letterSpacing = "26px";
-  g.font = '500 44px "DM Mono", monospace';
-  g.fillText("ARCHIVO PERSONAL", 1024, 450);
-  const texture = new THREE.CanvasTexture(c);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.8, 1.2),
-    new THREE.MeshBasicMaterial({
-      map: texture,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      toneMapped: false,
-    }),
-  );
-  mesh.name = "Wall_Title";
-  mesh.position.set(0, 1.42, 0.07); // just in front of the drawer fronts
-  mesh.renderOrder = 3;
-  mesh.visible = false;
-  return mesh;
-}
-function setWallTitle(opacity) {
-  if (!wallTitle) return;
-  wallTitle.material.opacity = opacity;
-  wallTitle.visible = opacity > 0.002;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1559,8 +1518,10 @@ async function start() {
     figure.object.layers.set(FRONT); // sharp in front of the stage
     camera.layers.enable(FRONT);
     scene.add(figure.object, figure.shadow, figure.pool);
-    wallTitle = createWallTitle();
-    scene.add(wallTitle);
+    if (!reduced.matches && !new URLSearchParams(location.search).has("sinintro")) {
+      mercury = createMercury(renderer, camera, initialPose().position.add(new THREE.Vector3(0, 0.03, -0.32)));
+      scene.add(mercury.object);
+    }
     navigation = new RoomNavigation(camera, canvas, config.walkBounds, {
       onChange: invalidate,
       onInput: () => (intro ? finishIntro() : userInput()),
@@ -2423,9 +2384,7 @@ export function getRoomState() {
           waiting: figure.waiting,
         }
       : null,
-    wallTitle: wallTitle
-      ? { visible: wallTitle.visible, opacity: wallTitle.material.opacity }
-      : null,
+    title: { visible: Boolean(mercury?.visible), kept: Boolean(mercury) },
     selected: selected?.id ?? null,
     isOpen: projectDrawer ? isOpen(projectDrawer) : false,
     openDrawers: drawers.filter(isOpen).map((d) => d.id),

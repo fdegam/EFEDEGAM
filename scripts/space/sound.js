@@ -7,6 +7,7 @@
  * - the «Ctrl» key's mechanical click;
  * - drawers: ball-bearing runners while they move, a padded knock on closing;
  * - the construction: a soft, cold sweep following the wave;
+ * - the title: heavy liquid that runs in, drips and closes (mercury.js);
  * - the ivy: leaves rustling, then a whole forest out of hand;
  * - ACERVO: pages torn and beaten by the air, and an earthquake;
  *   (these two have their own channel, which grows louder as they do)
@@ -321,7 +322,105 @@ export function createSound() {
 
   /* The entrance sound (see intro()). */
   let pendingIntro = null,
-    introState = null;
+    introState = null,
+    pour = null; // the way out of the liquid, to cut it if the visitor skips
+  /**
+   * EFEDEGAM in mercury: a thick flow that comes in from both sides, bubbles
+   * and drops that quicken towards the centre, a soft heavy gulp when the
+   * letters close, and a slosh when the camera goes through them.
+   * Times in the audio clock; whatever is already past is left out.
+   */
+  function liquid(T0, { start, closed, loose, gone }, bus) {
+    const t = ctx.currentTime,
+      [a, b, c, z] = [start, closed, loose, gone].map((ms) => T0 + ms / 1000);
+    if (t > z - 0.2) return;
+    pour = ctx.createGain();
+    pour.connect(bus);
+    const side = (pan) => {
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      p.connect(pour);
+      return p;
+    };
+    /** Thick liquid running: low noise in a throat that opens and closes. */
+    const flow = (from, to, pan, [f0, f1], peak, top = 0.62) => {
+      const at = Math.max(from, t);
+      if (at > to - 0.15) return;
+      const left = (to - at) / (to - from),
+        n = 96;
+      const curve = (fn) => Float32Array.from({ length: n }, (_, i) => fn(1 - left + (left * i) / (n - 1)));
+      const seed = Math.random() * 9;
+      const gulp = (u) => 0.5 + 0.5 * Math.sin(u * 31 + seed + 2.2 * Math.sin(u * 13 + seed));
+      const body = ctx.createBufferSource();
+      body.buffer = noise;
+      body.loop = true;
+      const throat = ctx.createBiquadFilter();
+      throat.type = "bandpass";
+      throat.Q.value = 5;
+      throat.frequency.setValueCurveAtTime(curve((u) => f0 * Math.pow(f1 / f0, u) * (0.72 + 0.75 * gulp(u))), at, to - at);
+      const g = ctx.createGain();
+      g.gain.setValueCurveAtTime(
+        curve((u) => peak * Math.min(1, u / top) * Math.min(1, (1 - u) / (1 - top)) * (0.3 + 0.7 * gulp(u + 0.02))),
+        at,
+        to - at,
+      );
+      body.connect(throat).connect(g).connect(side(pan));
+      body.start(at, Math.random());
+      body.stop(to + 0.1);
+    };
+    /** A bubble or a drop: its note climbs as it closes. */
+    const drop = (at, f, gain, length, pan) => {
+      if (at < t) return;
+      const o = ctx.createOscillator();
+      o.frequency.setValueAtTime(f, at);
+      o.frequency.exponentialRampToValueAtTime(f * (1.5 + Math.random() * 0.9), at + length);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(gain, at + 0.006);
+      g.gain.exponentialRampToValueAtTime(1e-4, at + length);
+      o.connect(g).connect(side(pan));
+      o.start(at);
+      o.stop(at + length + 0.02);
+    };
+    flow(a, b + 0.15, -0.75, [170, 420], 0.2);
+    flow(a + 0.12, b + 0.1, 0.75, [210, 520], 0.17);
+    flow(a + 0.5, b + 0.25, 0, [120, 260], 0.2, 0.8);
+    for (let i = 0; i < 110; i++) {
+      const u = Math.pow(Math.random(), 0.62); // more and more of them
+      const deep = Math.random() < 0.3;
+      drop(
+        a + 0.1 + u * (b - a - 0.05),
+        deep ? 150 + Math.random() * 170 : 380 + Math.pow(Math.random(), 1.6) * 1500,
+        (deep ? 0.032 : 0.017) * (0.45 + Math.random() * 0.75),
+        deep ? 0.1 + Math.random() * 0.1 : 0.03 + Math.random() * 0.06,
+        (Math.random() < 0.5 ? -1 : 1) * (1 - 0.75 * u) * (0.6 + 0.4 * Math.random()),
+      );
+    }
+    // Closed: a gulp, and the metal rings, very far away.
+    drop(b - 0.05, 78, 0.1, 0.34, 0);
+    drop(b + 0.03, 170, 0.045, 0.22, 0.1);
+    drop(b + 0.13, 420, 0.02, 0.12, -0.15);
+    if (b > t)
+      [523.25, 846, 1391, 2093].forEach((f, i) => {
+        const o = ctx.createOscillator();
+        o.frequency.value = f;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0, b);
+        g.gain.linearRampToValueAtTime(0.0085 / (1 + i * 0.7), b + 0.12);
+        g.gain.exponentialRampToValueAtTime(1e-4, b + 1.7 - i * 0.2);
+        o.connect(g).connect(side(i % 2 ? 0.4 : -0.4));
+        o.start(b);
+        o.stop(b + 1.8);
+      });
+    // The camera goes through: it is thrown to both sides, in drops.
+    flow(c, z + 0.1, -0.5, [230, 950], 0.26, 0.7);
+    flow(c, z + 0.1, 0.5, [260, 1150], 0.24, 0.7);
+    for (let i = 0; i < 38; i++) {
+      const u = Math.random();
+      drop(c + 0.2 + u * 0.9, 500 + Math.random() * 1900, 0.018 * (1.1 - u), 0.03 + Math.random() * 0.05, (Math.random() * 2 - 1) * (0.3 + 0.7 * u));
+    }
+    introState.played.push("liquid");
+  }
   function playIntro() {
     const run = pendingIntro;
     if (!run || !ctx || muted || ctx.state !== "running") return;
@@ -331,7 +430,6 @@ export function createSound() {
     const T0 = t - elapsed; // the burst, in the audio clock (may be past)
     const [w0, w1] = run.wave.map((v) => T0 + v / 1000);
     introState = { elapsed: Math.round(elapsed * 1000) / 1000, played: [] };
-    if (elapsed > 4.5) return; // the room is long built: only the hum
     const ease = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
     const future = (at) => at >= t - 0.02;
 
@@ -350,6 +448,8 @@ export function createSound() {
     bus.connect(master);
     bus.connect(hall).connect(wet).connect(master);
     const end = w1 + 3;
+    if (run.liquid) liquid(T0, run.liquid, bus);
+    if (elapsed > 4.5) return; // the room is long built: only its title, and the hum
 
     // 1 · The burst: a soft deep thump and a bright crackle of particles.
     // A late start (up to 0.35 s) still gets it, at once: it is the cue.
@@ -678,8 +778,8 @@ export function createSound() {
      * it joins where the animation is: what is past is skipped and the
      * sweep is cut to end with the wave. Never out of step.
      */
-    intro(startMs, { wave, zones, flicker }) {
-      pendingIntro = { startMs, wave, zones, flicker };
+    intro(startMs, timing) {
+      pendingIntro = { startMs, ...timing };
       this.charge(0);
       playIntro();
     },
@@ -687,6 +787,12 @@ export function createSound() {
     build(timing) {
       pendingIntro = { startMs: performance.now(), ...timing };
       playIntro();
+    },
+    /** The entrance is over, or skipped: what was still flowing dies away. */
+    dry() {
+      if (pendingIntro) delete pendingIntro.liquid;
+      if (ctx) pour?.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
+      pour = null;
     },
     /** For tests: how the entrance sound was scheduled (or not yet). */
     get introState() {

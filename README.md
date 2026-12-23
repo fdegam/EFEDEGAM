@@ -39,6 +39,7 @@ Si el dispositivo no puede mostrar WebGL, las mismas fichas se pueden consultar 
 | `scripts/space/smoke.js`            | Humo que el cursor mueve en las nubes de puntos             |
 | `scripts/space/sound.js`            | Sonido sintetizado: fluorescentes, cajones, enredadera, figura  |
 | `scripts/space/orb.js`              | Bola líquida azul de la entrada (mantener pulsado)          |
+| `scripts/space/mercury.js`          | Título EFEDEGAM en mercurio líquido, en la entrada          |
 | `scripts/space/pages.js`            | Acervo: hojas de papel en 3D que llevan a la biblioteca     |
 | `scripts/space/tale.js`             | Texto de las hojas: «Caperucita roja» (Perrault, trad. 1883) |
 | `scripts/space/liquid.js`           | Bola de cristal líquido: entrada y esfera de aplicaciones   |
