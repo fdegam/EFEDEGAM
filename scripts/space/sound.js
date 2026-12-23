@@ -39,7 +39,7 @@ export function createSound() {
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   let muted = readMuted();
   let ctx = null;
-  let master, hum, hiss, slide, slideFilter, particles, particlesFilter;
+  let master, keyboard, hum, hiss, slide, slideFilter, particles, particlesFilter;
   let noise = null;
   let lastPower = 0; // silent until the room opens (app.js sets it)
   let chargeVoice = null,
@@ -72,6 +72,10 @@ export function createSound() {
     out.attack.value = 0.002;
     out.release.value = 0.18;
     master.connect(out).connect(ctx.destination);
+    // The keys have their own way out: the click that mutes is still heard.
+    keyboard = ctx.createGain();
+    keyboard.gain.value = 0.42 * LOUD;
+    keyboard.connect(out);
 
     // White noise, reused by every noisy voice.
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -160,7 +164,7 @@ export function createSound() {
   const live = () => ctx && ctx.state === "running" && !muted;
 
   /** A short filtered noise burst. */
-  function burst(when, { freq = 3000, q = 1, gain = 0.1, length = 0.012, type = "bandpass" }) {
+  function burst(when, { freq = 3000, q = 1, gain = 0.1, length = 0.012, type = "bandpass", to = master }) {
     const source = ctx.createBufferSource();
     source.buffer = noise;
     const filter = ctx.createBiquadFilter();
@@ -171,11 +175,11 @@ export function createSound() {
     env.gain.setValueAtTime(0, when);
     env.gain.linearRampToValueAtTime(gain, when + 0.002);
     env.gain.exponentialRampToValueAtTime(1e-4, when + length);
-    source.connect(filter).connect(env).connect(master);
+    source.connect(filter).connect(env).connect(to);
     source.start(when, Math.random() * 1.5, length + 0.05);
   }
   /** A decaying tone (ballast ping, glints). */
-  function tone(when, { freq, gain = 0.05, length = 0.06, type = "sine" }) {
+  function tone(when, { freq, gain = 0.05, length = 0.06, type = "sine", to = master }) {
     const o = ctx.createOscillator();
     o.type = type;
     o.frequency.value = freq;
@@ -183,7 +187,7 @@ export function createSound() {
     env.gain.setValueAtTime(0, when);
     env.gain.linearRampToValueAtTime(gain, when + 0.003);
     env.gain.exponentialRampToValueAtTime(1e-4, when + length);
-    o.connect(env).connect(master);
+    o.connect(env).connect(to);
     o.start(when);
     o.stop(when + length + 0.05);
   }
@@ -193,6 +197,34 @@ export function createSound() {
     tone(when, { freq: 100, type: "sawtooth", gain: 0.035 * strength, length: 0.09 });
     if (Math.random() < 0.4)
       tone(when + 0.004, { freq: 3200 + Math.random() * 1600, gain: 0.012 * strength, length: 0.05 });
+  }
+
+  /**
+   * One stroke of a mechanical key. Down: the click of the contact and, when
+   * the cap reaches the bottom (as seen in keys.js), the «tock» of the
+   * plastic on its plate. Up: the cap against its stop, lighter and higher.
+   */
+  function stroke(down) {
+    const t = ctx.currentTime + 0.002,
+      to = keyboard,
+      k = 0.94 + Math.random() * 0.12; // no two strokes are the same
+    const tick = (when, gain) => {
+      burst(when, { freq: 5200 * k, q: 1.1, gain, length: 0.007, to });
+      burst(when, { freq: 2700 * k, q: 2.5, gain: gain * 0.7, length: 0.01, to });
+    };
+    const tock = (when, gain, pitch) => {
+      burst(when, { freq: 1500 * pitch, q: 0.9, gain: gain * 1.1, length: 0.022, to });
+      burst(when, { freq: 320 * pitch, q: 0.8, gain: gain * 1.5, length: 0.045, type: "lowpass", to });
+      for (const [freq, level, length] of [[215, 0.5, 0.05], [560, 0.34, 0.035], [1180, 0.2, 0.024], [2240, 0.09, 0.015]])
+        tone(when, { freq: freq * pitch, gain: gain * level, length, to });
+    };
+    if (down) {
+      tick(t, 0.2);
+      tock(t + 0.026, 0.3, k);
+    } else {
+      tock(t + 0.018, 0.13, 1.45 * k);
+      tick(t + 0.02, 0.1);
+    }
   }
 
   function setPower(power, instant = false) {
@@ -502,10 +534,11 @@ export function createSound() {
     },
     /** The «Ctrl» key: down and up of a mechanical switch. */
     keyClick(down = true) {
-      if (!live()) return;
-      const t = ctx.currentTime;
-      burst(t, { freq: down ? 2200 : 3400, q: 1.2, gain: down ? 0.12 : 0.07, length: 0.018 });
-      burst(t, { freq: 180, q: 0.7, gain: down ? 0.08 : 0.04, length: 0.03, type: "lowpass" });
+      if (!ctx || muted) return;
+      if (live()) return stroke(down);
+      // The very first press wakes the sound: the click waits for it (briefly).
+      const asked = performance.now();
+      ctx.resume().then(() => live() && performance.now() - asked < 200 && stroke(down), () => {});
     },
     /** Tubes switching: `delays` in ms, one per tube that changes. */
     tubes(delays, on) {

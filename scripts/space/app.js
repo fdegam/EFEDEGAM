@@ -1604,6 +1604,10 @@ async function loadAccessories() {
   cameraWall = wall || null;
   bustObject = bustReady || null;
   invalidate();
+  import("./keys.js")
+    .then(({ createKeys }) => createKeys(lightSwitch, soundSwitch, { calm: () => reduced.matches }))
+    .then((made) => (keys3d = made))
+    .catch(() => {}); // the CSS keys stay
   loadKit();
 }
 /** The loader steps aside: the room (or its construction) shows. */
@@ -2173,6 +2177,7 @@ setInterval(() => {
 
 /* Sound: a second key; «M» toggles it too. */
 const soundSwitch = $("#soundSwitch");
+let keys3d = null; // the two keys as objects (scripts/space/keys.js)
 function showSound() {
   const muted = sound.muted;
   soundSwitch.setAttribute("aria-pressed", String(muted));
@@ -2181,6 +2186,7 @@ function showSound() {
 }
 function toggleSound() {
   sound.setMuted(!sound.muted);
+  if (!sound.muted) sound.keyClick(true); // back, and the first thing heard is the key
   showSound();
   announce(sound.muted ? "Sonido silenciado." : "Sonido activado.");
 }
@@ -2311,6 +2317,7 @@ export function getRoomState() {
       created: sound.created,
       running: sound.running,
     },
+    keys: keys3d?.state ?? null, // how far down each key is, 0-1
     pages: pages ? { stage: pages.stage, count: pages.count, inviting: drawers.some(inviting), rumbling: Boolean(rumbling), left: ivyLeft } : null,
     ivy: ivy ? { stage: ivy.stage, leaves: ivy.leaves, left: ivyLeft } : null,
     labels: labelCount,

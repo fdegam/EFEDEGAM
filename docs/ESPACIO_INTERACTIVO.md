@@ -68,6 +68,8 @@ El aspecto es el de la referencia del propietario: una planta **muy pixelada**, 
 
 En la esquina superior izquierda hay una tecla de teclado beige con «Ctrl», como una tecla real: al pulsarla se hunde sobre su faldón y vuelve con un pequeño rebote de muelle. Apaga las luces y, al volver a pulsarla, las enciende. También funciona la tecla Ctrl del teclado pulsada sola (no cuando se combina, como en Ctrl+C).
 
+Esta tecla y la del sonido son **objetos 3D** (`scripts/space/keys.js`): un capuchón esculpido, hueco por arriba para el dedo, sobre su interruptor. Al pulsar baja de verdad, se inclina hacia donde se ha tocado, su sombra se recoge y el muelle la devuelve. Viven en un lienzo propio y pequeño que solo se dibuja mientras se mueven; los botones reales siguen encima, transparentes, para el ratón, el teclado y los lectores de pantalla. Sin WebGL quedan las teclas CSS. El sonido (`keyClick` en `sound.js`) es el de un teclado mecánico: chasquido y golpe seco al bajar, otro más ligero y agudo al subir, nunca dos iguales.
+
 Los 36 paneles del techo se apagan de forma descoordinada: cada uno recibe un retraso y un parpadeo propios, distintos en cada pulsación (`switchLights` / `updateLights` en `scripts/space/reveal.js`). La luz horneada de la sala sigue a los tubos que quedan encendidos hasta quedar en penumbra (3 %). A oscuras, la figura de puntos brilla con un halo fuerte e ilumina la moqueta a sus pies; la cabecera también se oscurece. Con movimiento reducido el cambio es instantáneo.
 
 ### El Modulor y los cuadros del Prado

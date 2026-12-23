@@ -947,6 +947,33 @@ body.is-loading .keycap,
 body.is-intro .keycap {
   visibility: hidden;
 }
+/* The same two keys in 3D (scripts/space/keys.js), drawn behind the buttons,
+   which stay on top, transparent. The CSS ones remain if there is no WebGL. */
+.keys-3d {
+  position: fixed;
+  z-index: 5;
+  top: 59px;
+  left: 11px;
+  width: 160px;
+  height: 104px;
+  pointer-events: none;
+}
+body:not(.has-keys-3d) .keys-3d,
+body.is-loading .keys-3d,
+body.is-intro .keys-3d,
+body.ivy-invasion .keys-3d {
+  visibility: hidden;
+}
+.has-keys-3d .keycap,
+.has-keys-3d .keycap:hover,
+.has-keys-3d .keycap .keycap-face {
+  background: none;
+  box-shadow: none;
+}
+.has-keys-3d .keycap-face::after,
+.has-keys-3d .keycap-label {
+  opacity: 0;
+}
 /* Sound: a second key beside «Ctrl», a speaker that shows when muted. */
 .keycap-sound {
   left: 96px;
@@ -964,6 +991,12 @@ body.is-intro .keycap {
   display: inline;
 }
 @media (max-width: 760px) {
+  .keys-3d {
+    top: 47px;
+    left: 0;
+    width: 130px;
+    height: 84.5px;
+  }
   .keycap {
     top: 68px;
     left: 17px;
