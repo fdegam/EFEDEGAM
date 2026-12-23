@@ -775,17 +775,6 @@ body.is-intro .space-header .space-edition {
     opacity 0.6s ease,
     visibility 0.6s;
 }
-.skip-intro {
-  position: fixed;
-  z-index: 6;
-  right: 32px;
-  bottom: 28px;
-  padding: 9px 14px;
-  font: 10px var(--mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  background: #f4f3ecd9;
-}
 .drawer-tag {
   position: absolute;
   left: 0;
@@ -816,10 +805,6 @@ body.is-intro .space-header .space-edition {
   color: #77603b;
 }
 @media (max-width: 760px) {
-  .skip-intro {
-    right: 16px;
-    bottom: 20px;
-  }
   .drawer-tag {
     padding: 4px 6px;
     font-size: 8px;

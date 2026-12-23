@@ -829,7 +829,7 @@ function updateHotspots() {
 /* Entrance: space, identity, acceleration, brake, interaction.         */
 /* ------------------------------------------------------------------ */
 const GATHER = [1000, 5000]; // ms: the figure gathering
-const INTRO = { hold: 3100, rush: 1250, brake: 1100 };
+const INTRO = { hold: 3700, rush: 1250, brake: 1100 };
 /** The construction's points and lines: made while the entrance waits. */
 function prepareReveal() {
   if (reveal && !reveal.finished) return;
@@ -849,8 +849,7 @@ function startIntro() {
   if (!reduced.matches) sound.intro(intro.start, { ...BUILD_ZONES, liquid: MERCURY });
   document.body.classList.add("is-intro");
   $("#introTitle").hidden = false;
-  $("#skipIntro").hidden = false;
-  announce("EFEDEGAM. Entrando en el archivo. Pulsa Saltar para empezar.");
+  announce("EFEDEGAM. Entrando en el archivo. Pulsa Escape o toca la pantalla para saltar la entrada.");
   invalidate();
 }
 function finishIntro() {
@@ -875,7 +874,6 @@ function finishIntro() {
     "intro-rushing",
   );
   $("#introTitle").hidden = true;
-  $("#skipIntro").hidden = true;
   canvas.focus({ preventScroll: true, focusVisible: false });
   announce(
     "Frente al archivo. Pulsa un cajón para abrirlo, o los cajones señalados para descubrir sus contenidos.",
@@ -1157,7 +1155,6 @@ function showError(message) {
     "intro-rushing",
   );
   $("#introTitle").hidden = true;
-  $("#skipIntro").hidden = true;
   viewport.classList.remove("is-ready");
   viewport.setAttribute("aria-busy", "false");
   canvas.hidden = true;
@@ -1519,7 +1516,7 @@ async function start() {
     camera.layers.enable(FRONT);
     scene.add(figure.object, figure.shadow, figure.pool);
     if (!reduced.matches && !new URLSearchParams(location.search).has("sinintro")) {
-      mercury = createMercury(renderer, camera, initialPose().position.add(new THREE.Vector3(0, 0.03, -0.32)));
+      mercury = createMercury(renderer, camera, initialPose().position.add(new THREE.Vector3(0, 0.03, -0.32)), projectDrawer.node.getWorldPosition(new THREE.Vector3()));
       scene.add(mercury.object);
     }
     navigation = new RoomNavigation(camera, canvas, config.walkBounds, {
@@ -1815,7 +1812,6 @@ $("#resetCamera").addEventListener("click", () => {
   finishIntro();
   resetCamera();
 });
-$("#skipIntro").addEventListener("click", finishIntro);
 $("#backToExplore").addEventListener("click", () => backToExplore());
 $("#closeDrawerPanel").addEventListener("click", () => backToExplore());
 

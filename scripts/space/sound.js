@@ -7,7 +7,7 @@
  * - the «Ctrl» key's mechanical click;
  * - drawers: ball-bearing runners while they move, a padded knock on closing;
  * - the construction: a soft, cold sweep following the wave;
- * - the title: heavy liquid that runs in, drips and closes (mercury.js);
+ * - the title: heavy smooth liquid that runs in and closes (mercury.js);
  * - the ivy: leaves rustling, then a whole forest out of hand;
  * - ACERVO: pages torn and beaten by the air, and an earthquake;
  *   (these two have their own channel, which grows louder as they do)
@@ -325,9 +325,9 @@ export function createSound() {
     introState = null,
     pour = null; // the way out of the liquid, to cut it if the visitor skips
   /**
-   * EFEDEGAM in mercury: a thick flow that comes in from both sides, bubbles
-   * and drops that quicken towards the centre, a soft heavy gulp when the
-   * letters close, and a slosh when the camera goes through them.
+   * EFEDEGAM in mercury: a heavy smooth flow that comes in from both
+   * sides (no bubbles: the owner's choice), a metallic sheen that tunes itself
+   * as the letters close, and a slide to both sides as the camera goes through.
    * Times in the audio clock; whatever is already past is left out.
    */
   function liquid(T0, { start, closed, loose, gone }, bus) {
@@ -342,7 +342,7 @@ export function createSound() {
       p.connect(pour);
       return p;
     };
-    /** Thick liquid running: low noise in a throat that opens and closes. */
+    /** Heavy liquid sliding: low, wide noise that swells slowly. It never gurgles. */
     const flow = (from, to, pan, [f0, f1], peak, top = 0.62) => {
       const at = Math.max(from, t);
       if (at > to - 0.15) return;
@@ -350,17 +350,17 @@ export function createSound() {
         n = 96;
       const curve = (fn) => Float32Array.from({ length: n }, (_, i) => fn(1 - left + (left * i) / (n - 1)));
       const seed = Math.random() * 9;
-      const gulp = (u) => 0.5 + 0.5 * Math.sin(u * 31 + seed + 2.2 * Math.sin(u * 13 + seed));
+      const swell = (u) => 0.5 + 0.5 * Math.sin(u * 7 + seed + 0.8 * Math.sin(u * 3 + seed));
       const body = ctx.createBufferSource();
       body.buffer = noise;
       body.loop = true;
       const throat = ctx.createBiquadFilter();
       throat.type = "bandpass";
-      throat.Q.value = 5;
-      throat.frequency.setValueCurveAtTime(curve((u) => f0 * Math.pow(f1 / f0, u) * (0.72 + 0.75 * gulp(u))), at, to - at);
+      throat.Q.value = 1.1;
+      throat.frequency.setValueCurveAtTime(curve((u) => f0 * Math.pow(f1 / f0, u) * (0.88 + 0.24 * swell(u))), at, to - at);
       const g = ctx.createGain();
       g.gain.setValueCurveAtTime(
-        curve((u) => peak * Math.min(1, u / top) * Math.min(1, (1 - u) / (1 - top)) * (0.3 + 0.7 * gulp(u + 0.02))),
+        curve((u) => peak * Math.min(1, u / top) * Math.min(1, (1 - u) / (1 - top)) * (0.72 + 0.28 * swell(u))),
         at,
         to - at,
       );
@@ -368,38 +368,31 @@ export function createSound() {
       body.start(at, Math.random());
       body.stop(to + 0.1);
     };
-    /** A bubble or a drop: its note climbs as it closes. */
-    const drop = (at, f, gain, length, pan) => {
-      if (at < t) return;
+    /** The metal in it: a soft tone that glides from one pitch to another. */
+    const sheen = (from, to, f0, f1, peak, pan) => {
+      const at = Math.max(from, t);
+      if (at > to - 0.15) return;
+      const u0 = (at - from) / (to - from),
+        n = 64;
+      const curve = (fn) => Float32Array.from({ length: n }, (_, i) => fn(u0 + ((1 - u0) * i) / (n - 1)));
       const o = ctx.createOscillator();
-      o.frequency.setValueAtTime(f, at);
-      o.frequency.exponentialRampToValueAtTime(f * (1.5 + Math.random() * 0.9), at + length);
+      o.frequency.setValueCurveAtTime(curve((u) => f0 * Math.pow(f1 / f0, u * u * (3 - 2 * u))), at, to - at);
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0, at);
-      g.gain.linearRampToValueAtTime(gain, at + 0.006);
-      g.gain.exponentialRampToValueAtTime(1e-4, at + length);
+      g.gain.setValueCurveAtTime(curve((u) => peak * Math.pow(Math.sin(Math.PI * Math.pow(u, 1.7)), 1.5) || 0), at, to - at);
       o.connect(g).connect(side(pan));
       o.start(at);
-      o.stop(at + length + 0.02);
+      o.stop(to + 0.05);
     };
     flow(a, b + 0.15, -0.75, [170, 420], 0.2);
     flow(a + 0.12, b + 0.1, 0.75, [210, 520], 0.17);
     flow(a + 0.5, b + 0.25, 0, [120, 260], 0.2, 0.8);
-    for (let i = 0; i < 110; i++) {
-      const u = Math.pow(Math.random(), 0.62); // more and more of them
-      const deep = Math.random() < 0.3;
-      drop(
-        a + 0.1 + u * (b - a - 0.05),
-        deep ? 150 + Math.random() * 170 : 380 + Math.pow(Math.random(), 1.6) * 1500,
-        (deep ? 0.032 : 0.017) * (0.45 + Math.random() * 0.75),
-        deep ? 0.1 + Math.random() * 0.1 : 0.03 + Math.random() * 0.06,
-        (Math.random() < 0.5 ? -1 : 1) * (1 - 0.75 * u) * (0.6 + 0.4 * Math.random()),
-      );
-    }
-    // Closed: a gulp, and the metal rings, very far away.
-    drop(b - 0.05, 78, 0.1, 0.34, 0);
-    drop(b + 0.03, 170, 0.045, 0.22, 0.1);
-    drop(b + 0.13, 420, 0.02, 0.12, -0.15);
+    // It tunes itself as it runs together, up to the chord it closes on.
+    sheen(a + 0.2, b + 0.5, 392, 523.25, 0.011, -0.5);
+    sheen(a + 0.5, b + 0.5, 396, 526, 0.009, 0.5);
+    sheen(a + 0.9, b + 0.6, 610, 846, 0.007, 0.3);
+    sheen(a + 1.4, b + 0.6, 960, 1391, 0.004, -0.3);
+    // Closed: its weight settles, and the metal rings, very far away.
+    sheen(b - 0.35, b + 0.75, 74, 52, 0.05, 0);
     if (b > t)
       [523.25, 846, 1391, 2093].forEach((f, i) => {
         const o = ctx.createOscillator();
@@ -412,13 +405,10 @@ export function createSound() {
         o.start(b);
         o.stop(b + 1.8);
       });
-    // The camera goes through: it is thrown to both sides, in drops.
-    flow(c, z + 0.1, -0.5, [230, 950], 0.26, 0.7);
-    flow(c, z + 0.1, 0.5, [260, 1150], 0.24, 0.7);
-    for (let i = 0; i < 38; i++) {
-      const u = Math.random();
-      drop(c + 0.2 + u * 0.9, 500 + Math.random() * 1900, 0.018 * (1.1 - u), 0.03 + Math.random() * 0.05, (Math.random() * 2 - 1) * (0.3 + 0.7 * u));
-    }
+    // The camera goes through: it slides away to both sides.
+    flow(c, z + 0.1, -0.5, [230, 760], 0.2, 0.6);
+    flow(c, z + 0.1, 0.5, [260, 900], 0.18, 0.6);
+    sheen(c, z + 0.1, 523.25, 330, 0.008, 0);
     introState.played.push("liquid");
   }
   function playIntro() {

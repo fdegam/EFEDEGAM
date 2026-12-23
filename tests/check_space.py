@@ -227,14 +227,12 @@ class SpaceChecks(unittest.TestCase):
             const s = getRoomState();
             if (!s.intro) return;
             window.startsAt = s.camera.position[2];
-            window.canSkip = document.querySelector('#skipIntro').checkVisibility();
             clearInterval(timer);
           }, 15);
         }''')
         self.hold_sphere(1.6)
         self.page.wait_for_function('window.startsAt !== undefined', timeout=45000)
         start = self.page.evaluate('window.startsAt')
-        self.assertTrue(self.page.evaluate('window.canSkip'))
         self.assertTrue(self.state()['sound']['created'], 'Holding unlocks the sound')
         samples = []
         deadline = time.monotonic() + 30
@@ -271,29 +269,31 @@ class SpaceChecks(unittest.TestCase):
           const { scene, renderer, camera, introAt, frame } = window.__efedegam;
           const gl = renderer.getContext(), out = {};
           const metal = scene.getObjectByName('Mercury_Title');
-          // How much of the picture the liquid changes, left, centre and right.
+          // How much of the picture the liquid changes: the frame, and the word in thirds.
           const shot = () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, d = new Uint8Array(w * h * 4);
             renderer.render(scene, camera); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); return { w, h, d }; };
-          for (const ms of [1500, 3300, 6300]) {
+          for (const ms of [800, 3400, 6900]) {
             introAt(ms); frame();
-            const visible = getRoomState().title.visible, a = shot();
-            metal.visible = false; const b = shot(); metal.visible = visible;
-            const parts = [0, 0, 0]; let edge = 0, all = 0;
+            const group = metal.parent, shown = group.visible, a = shot();
+            group.visible = false; const b = shot(); group.visible = shown;
+            const word = [0, 0, 0]; let frameOf = 0, middle = 0;
             for (let i = 0; i < a.d.length; i += 4) {
               if (Math.abs(a.d[i] - b.d[i]) + Math.abs(a.d[i + 2] - b.d[i + 2]) < 40) continue;
               const x = (i / 4) % a.w / a.w, y = Math.floor(i / 4 / a.w) / a.h;
-              parts[Math.min(2, Math.floor(x * 3))]++; all++;
-              if (x < 0.04 || x > 0.96 || y < 0.06 || y > 0.94) edge++;
+              if (x < 0.07 || x > 0.93 || y < 0.12 || y > 0.88) frameOf++;
+              else if (y > 0.35 && y < 0.8) { middle++; word[Math.min(2, Math.floor((x - 0.07) / 0.287))]++; }
             }
-            out[ms] = { visible, parts, edge, all };
+            out[ms] = { light: shown, metal: metal.visible, frameOf, middle, word };
           }
-          return out;
+          return { ...out, error: gl.getError() };
         }""")
-        self.assertFalse(seen['1500']['visible'], 'Nothing yet while the wave runs')
-        self.assertGreater(seen['3300']['edge'], 20, 'It comes in from the edges')
-        self.assertEqual(seen['6300']['edge'], 0, 'Whole: all of it is in the letters')
-        self.assertTrue(all(p > 150 for p in seen['6300']['parts']), seen)
-        self.page.evaluate("document.querySelector('#skipIntro').click()")
+        self.assertEqual(seen['error'], 0)
+        self.assertTrue(seen['800']['light'], 'Motes stay in the air after the burst')
+        self.assertFalse(seen['800']['metal'], 'They have not melted yet')
+        self.assertGreater(seen['3400']['frameOf'], 1500, 'The creeper frames the screen first')
+        self.assertLess(seen['3400']['middle'], seen['3400']['frameOf'] / 3)
+        self.assertTrue(all(p > 800 for p in seen['6900']['word']), seen)
+        self.page.keyboard.press('Escape')
         state = self.state()
         self.assertFalse(state['intro'])
         self.assertFalse(state['title']['kept'], 'Skipping frees it, too')
@@ -307,8 +307,8 @@ class SpaceChecks(unittest.TestCase):
         self.hold_sphere(1.6)
         self.wait_state('s.intro')
         self.assertTrue(self.state()['sound']['created'], 'Holding unlocks the sound')
-        # Software WebGL is slow: press the button as soon as it appears.
-        self.page.wait_for_function("() => { const b = document.querySelector('#skipIntro'); if (b && !b.hidden) { b.click(); return true; } return false; }", polling=20, timeout=45000)
+        # No button: Escape, a click or a drag end it.
+        self.page.keyboard.press('Escape')
         state = self.state()
         self.assertFalse(state['intro'])
         self.assertAlmostEqual(state['camera']['position'][2], 2.95, places=4)

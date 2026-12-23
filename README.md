@@ -18,7 +18,7 @@ Abre la raíz del servidor en el navegador. Los módulos JavaScript requieren HT
 
 - Arrastra para mirar alrededor. Con el lienzo enfocado, usa WASD o flechas para caminar. También puedes pulsar el suelo para ir a ese punto y avanzar o retroceder con la rueda o la pinza táctil.
 - La tecla «Ctrl» de la esquina superior izquierda (o la tecla Ctrl del teclado, pulsada sola) apaga y enciende las luces.
-- «Saltar entrada», Escape o un clic terminan la secuencia inicial. Con movimiento reducido no se reproduce.
+- Escape, un clic o un arrastre terminan la secuencia inicial. Con movimiento reducido no se reproduce.
 - Pulsa cualquier cajón para abrirlo o cerrarlo. Los cajones con etiqueta acercan la cámara y muestran un panel.
 - Pulsa un cajón con nombre para acercarte: vibra para indicar que se puede abrir. Púlsalo otra vez para abrirlo y otra para cerrarlo; al cerrarse, la cámara vuelve a donde estabas. En el 023, pulsa una carpeta para ver su ficha.
 - No hay botones ni tarjetas de ayuda a la vista. Con el teclado (Tab) aparecen los de «Vista inicial», «Ir a proyectos», «Volver a explorar» y los del cajón. Escape cierra primero la ficha y después permite volver a explorar.
