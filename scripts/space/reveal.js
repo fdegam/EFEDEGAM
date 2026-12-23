@@ -2,8 +2,10 @@ import * as THREE from "three";
 
 /**
  * The archive builds itself when the page opens: a luminous wave grows from
- * drawer 023 through the room. Ahead of it only the room's lines exist, at
- * the front a cold band glows, behind it the real surfaces appear. A grid
+ * drawer 023 through the room. Its front is no line: it is a cloud of points,
+ * like the figure, taken from the room's own surfaces and edges; they arrive
+ * loose, glow and settle. Ahead of it only a faint blueprint exists, behind
+ * it the real surfaces appear, dissolving in from grains. A grid
  * scans the floor as the wave crosses it; then the ceiling panels come on,
  * zone by zone, flickering like fluorescent tubes.
  *
@@ -27,8 +29,8 @@ export const sharedUniforms = {
   uRevealRadius: { value: FULL },
   uRevealBand: { value: 0.12 },
   uRevealNoise: { value: 0.22 },
-  // Surfaces only get a faint cold hint: the light runs along the edges.
-  uRevealGlow: { value: GLOW.clone().multiplyScalar(0.18) },
+  // Surfaces only get a faint cold hint: the light is in the points.
+  uRevealGlow: { value: GLOW.clone().multiplyScalar(0.05) },
   uRevealPower: { value: 1 },
   uLineOpacity: { value: 0 },
   uLineLead: { value: 0.9 },
@@ -219,6 +221,8 @@ export function applyReveal(shader, zone = 0) {
       "#include <clipping_planes_fragment>",
       `#include <clipping_planes_fragment>
       float revealD = revealDistance();
+      // While it is being built, the surface comes in grains, not cut by a line.
+      if (uRevealRadius < 100.0) revealD += revealHash(floor(vRevealPos * 90.0)) * 0.3;
       if (revealD > uRevealRadius) discard;
       float revealBand = 1.0 - smoothstep(0.0, uRevealBand, uRevealRadius - revealD);`,
     )
@@ -269,18 +273,129 @@ function linesMaterial() {
         "#include <opaque_fragment>",
         `float rd = revealDistance();
         float ahead = rd - uRevealRadius;
-        // The light runs along the edges: a narrow pulse at the wave front,
-        // a barely visible blueprint ahead of it, a dim trace left behind.
-        float pulse = exp(-pow((ahead - 0.08) / 0.22, 2.0));
+        // A barely visible blueprint ahead of the front, a dim trace left
+        // behind: the light of the front itself is made of points.
         float blueprint = ahead > 0.0 ? 0.05 * (1.0 - smoothstep(0.0, 6.0, ahead)) + 0.02 : 0.0;
         float trace = ahead <= 0.0 ? 0.06 * (1.0 - smoothstep(0.0, 1.2, -ahead)) + 0.02 : 0.0;
-        diffuseColor.rgb *= 1.0 + 2.2 * pulse;
-        diffuseColor.a *= uLineOpacity * (blueprint + trace + pulse);
+        diffuseColor.a *= uLineOpacity * (blueprint + trace);
         #include <opaque_fragment>`,
       );
   };
   m.customProgramCacheKey = () => "efedegam-reveal-lines";
   return m;
+}
+
+/**
+ * The front of the wave: points scattered over the triangles and along the
+ * edges of the room's meshes, denser near `center`, where the front is small.
+ */
+function frontPoints(meshes, edges, center) {
+  let r = 7;
+  const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  const few = matchMedia("(pointer: coarse)").matches ? 0.6 : 1;
+  const a = new THREE.Vector3(),
+    b = new THREE.Vector3(),
+    c = new THREE.Vector3(),
+    mid = new THREE.Vector3();
+  const near = (p) => 1 + 9 * Math.exp(-p.distanceTo(center) / 0.9);
+  /** Picks `count` pieces (`stride` numbers each) by weight, and a point in each. */
+  const scatter = (pieces, stride, weights, count, put) => {
+    let sum = 0;
+    const until = weights.map((w) => (sum += w));
+    for (let i = 0, k = 0; i < count; i++) {
+      const goal = ((i + rnd()) / count) * sum; // in order: no search
+      while (k < until.length - 1 && until[k] < goal) k++;
+      put(pieces, k * stride);
+    }
+  };
+  const at = [];
+  const faces = [],
+    areas = [];
+  for (const { geometry, matrixWorld } of meshes) {
+    const { position } = geometry.attributes,
+      { index } = geometry,
+      count = index ? index.count : position.count;
+    const corner = (v, i) => v.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(matrixWorld);
+    for (let i = 0; i + 2 < count; i += 3) {
+      corner(a, i), corner(b, i + 1), corner(c, i + 2);
+      mid.copy(a).add(b).add(c).divideScalar(3);
+      faces.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      areas.push((b.sub(a).cross(c.sub(a)).length() / 2) * near(mid));
+    }
+  }
+  scatter(faces, 9, areas, Math.round(110000 * few), (f, i) => {
+    let u = rnd(),
+      v = rnd();
+    if (u + v > 1) (u = 1 - u), (v = 1 - v);
+    const w = 1 - u - v;
+    for (let n = 0; n < 3; n++) at.push(f[i + n] * w + f[i + 3 + n] * u + f[i + 6 + n] * v);
+  });
+  const lines = [],
+    lengths = [];
+  for (const { geometry, matrix } of edges) {
+    const { position } = geometry.attributes;
+    for (let i = 0; i + 1 < position.count; i += 2) {
+      a.fromBufferAttribute(position, i).applyMatrix4(matrix);
+      b.fromBufferAttribute(position, i + 1).applyMatrix4(matrix);
+      lines.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      lengths.push(a.distanceTo(b) * near(mid.copy(a).add(b).divideScalar(2)));
+    }
+  }
+  scatter(lines, 6, lengths, Math.round(80000 * few), (f, i) => {
+    const u = rnd();
+    for (let n = 0; n < 3; n++) at.push(f[i + n] * (1 - u) + f[i + 3 + n] * u);
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
+  geo.setAttribute("aSeed", new THREE.Float32BufferAttribute(Array.from({ length: at.length / 3 }, rnd), 1));
+  const points = new THREE.Points(
+    geo,
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { ...U, uTime: { value: 0 }, uTall: { value: 600 }, uColor: { value: GLOW } },
+      vertexShader: `${NOISE}
+        attribute float aSeed;
+        uniform float uLineOpacity, uTime, uTall;
+        varying float vA, vHot;
+        void main() {
+          vRevealPos = position;
+          float ahead = revealDistance() - uRevealRadius;
+          float s2 = fract(aSeed * 57.31), s3 = fract(aSeed * 913.7);
+          // The front, where all glow; before it, the first ones to arrive;
+          // behind it, some that take a while to go out.
+          float front = exp(-pow((ahead - 0.1) / (ahead > 0.1 ? 0.26 : 0.17), 2.0));
+          float early = step(0.72, s2) * smoothstep(0.75 + 0.5 * s3, 0.1, ahead) * step(0.0, ahead);
+          float late = step(0.55, s3) * smoothstep(-0.25 - 0.9 * s2 * s2, 0.0, ahead) * step(ahead, 0.0);
+          vHot = front;
+          vA = uLineOpacity * max(front, 0.6 * max(early, late)) * (0.6 + 0.4 * s3) * (0.8 + 0.2 * sin(uTime * 9.0 + aSeed * 40.0));
+          if (vA < 0.012) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+          // Loose in the air as they come, on their place as they settle.
+          float loose = smoothstep(-0.12, 0.8, ahead);
+          vec3 drift = sin(vec3(7.1, 5.3, 6.7) * position.yzx + vec3(aSeed * 40.0, s2 * 40.0, s3 * 40.0) + uTime * 1.7);
+          vec4 mv = viewMatrix * vec4(position + drift * (0.006 + 0.16 * loose), 1.0);
+          mv.xyz *= 0.997; // a little in front of its surface
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp((0.007 + 0.009 * s2 * s2 + 0.005 * front) * projectionMatrix[1][1] * uTall * 0.5 / -mv.z, 1.0, 7.0);
+        }`,
+      fragmentShader: `
+        uniform vec3 uColor; varying float vA, vHot;
+        void main() {
+          float r = length(gl_PointCoord - 0.5) * 2.0;
+          float a = smoothstep(1.0, 0.45, r) * vA;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(mix(uColor * vec3(0.55, 0.78, 1.0), vec3(0.94, 0.98, 1.0), vHot), a);
+        }`,
+    }),
+  );
+  points.frustumCulled = false;
+  points.renderOrder = 4;
+  const size = new THREE.Vector2();
+  points.onBeforeRender = (renderer) => {
+    points.material.uniforms.uTall.value = renderer.getDrawingBufferSize(size).y;
+  };
+  return points;
 }
 
 function floorGrid(bounds) {
@@ -347,7 +462,8 @@ export function createReveal(scene, meshes, center, { onFinish } = {}) {
   const group = new THREE.Group();
   group.name = "Reveal_Overlay";
   const lineMat = linesMaterial();
-  const bounds = new THREE.Box3();
+  const bounds = new THREE.Box3(),
+    drawn = [];
   for (const mesh of meshes) {
     mesh.updateMatrixWorld(true);
     const edges = new THREE.EdgesGeometry(mesh.geometry, 25);
@@ -356,10 +472,13 @@ export function createReveal(scene, meshes, center, { onFinish } = {}) {
     lines.matrix.copy(mesh.matrixWorld);
     lines.renderOrder = 3;
     group.add(lines);
+    drawn.push(lines);
     bounds.expandByObject(mesh);
   }
   const grid = floorGrid(bounds);
   group.add(grid);
+  const front = frontPoints(meshes, drawn, center);
+  group.add(front);
   scene.add(group);
   let finished = false;
   const background = scene.background;
@@ -384,7 +503,7 @@ export function createReveal(scene, meshes, center, { onFinish } = {}) {
     // While the wave runs the built room is barely lit; then it follows the panels.
     U.uRevealPower.value =
       0.1 + 0.9 * (zones[0] * 0.45 + zones[1] * 0.33 + zones[2] * 0.22);
-    grid.material.uniforms.uTime.value = ms / 1000;
+    grid.material.uniforms.uTime.value = front.material.uniforms.uTime.value = ms / 1000;
   }
   function finish() {
     if (finished) return;
@@ -398,6 +517,7 @@ export function createReveal(scene, meshes, center, { onFinish } = {}) {
     group.traverse((o) => o.geometry?.dispose());
     lineMat.dispose();
     grid.material.dispose();
+    front.material.dispose();
     onFinish?.();
   }
   return {

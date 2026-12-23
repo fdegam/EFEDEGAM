@@ -2,8 +2,8 @@
  * Special drawers of the archive. Edit names or move a drawer here.
  * `id` is the drawer in the Blender model: C = column 01–13 (left to right),
  * F = row 01–12 (top to bottom). Positions follow the V20 composition.
- * Only "023" has content today; the other five keep their names and wait
- * for their real content (`status: "pending"`).
+ * "023" holds the projects, "Plantimanía" and "Acervo" lead to their webs;
+ * the others keep their names and wait for their content (`kind: "pending"`).
  * `sticker` is the colour of the paper sticker on the drawer front.
  */
 export const specialDrawers = [
@@ -45,8 +45,8 @@ export const specialDrawers = [
   {
     id: "C10_F04",
     code: "",
-    name: "Ticket",
-    kind: "pending",
+    name: "Acervo",
+    kind: "pages", // blows out torn pages and opens the library (scripts/space/pages.js)
     sticker: "#e9e4d3",
   },
 ];

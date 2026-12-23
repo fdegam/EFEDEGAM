@@ -320,6 +320,48 @@ class SpaceChecks(unittest.TestCase):
         self.wait_state('s.entrance.opened && s.intro && !s.awaitingEnter')
         expect(self.page.locator('#loadingState')).to_be_hidden()
 
+    def test_a_finger_opens_on_release_with_its_sound(self):
+        # Browsers only let a page sound after a gesture, and a finger counts
+        # when it lifts. Playwright grants that permission with every question
+        # to the page, so here the page keeps its own diary, read at the end.
+        browser = self.playwright.chromium.launch(
+            executable_path=shutil.which('chromium') or shutil.which('google-chrome'),
+            args=['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
+                  '--autoplay-policy=document-user-activation-required'],
+        )
+        try:
+            context = browser.new_context(viewport={'width': 195, 'height': 422}, has_touch=True, is_mobile=True)
+            page = context.new_page()
+            page.add_init_script("""
+              window.diary = []; let context = null;
+              const Real = window.AudioContext;
+              window.AudioContext = class extends Real { constructor(...a) { super(...a); context = this; } };
+              const note = (what) => window.diary.push({ what, sound: context?.state ?? 'none',
+                open: document.querySelector('#enterRoom')?.hidden, label: document.querySelector('.enter-label')?.textContent.trim() });
+              for (const name of ['pointerdown', 'pointerup']) addEventListener(name, () => note(name), true);
+            """)
+            page.goto(self.url + '/', wait_until='commit')
+            time.sleep(16)
+            touch = context.new_cdp_session(page)
+            def press(seconds):
+                touch.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 97, 'y': 190}]})
+                time.sleep(seconds)
+                touch.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+            press(3)
+            time.sleep(3)
+            diary = page.evaluate('window.diary')
+            state = page.evaluate("async () => (await import('./scripts/space/app.js')).getRoomState()")
+        finally:
+            browser.close()
+        down, up = diary[:2]
+        self.assertEqual((down['what'], up['what']), ('pointerdown', 'pointerup'))
+        self.assertFalse(down['open'], 'The sphere was ready before the press')
+        self.assertFalse(up['open'], 'Under the finger, it waits: nothing could sound yet')
+        self.assertEqual(up['label'], 'Suelta para abrir')
+        self.assertTrue(state['entrance']['opened'])
+        self.assertTrue(state['sound']['running'])
+        self.assertIn('burst', state['sound']['intro']['played'], 'The burst is heard')
+
     def test_person_of_light_opens_about(self):
         self.load('?sinparpadeo')
         # The figure is on screen from the reference view: press it.
@@ -459,6 +501,30 @@ class SpaceChecks(unittest.TestCase):
         self.wait_state('s.ivy.left')
         expect(self.page.locator('.ivy-veil')).to_have_css('opacity', '1')
 
+    def test_acervo_blows_pages_and_opens_the_library(self):
+        self.load('?sinsalida')
+        self.key(self.page.locator('.drawer-tag', has_text='ACERVO'))
+        expect(self.page.locator('#drawerTitle')).to_have_text('Acervo')
+        # With the keyboard, a plain link does the same.
+        expect(self.page.locator('#drawerLink')).to_have_attribute('href', re.compile('mi-biblioteca'))
+        self.key('#toggleDrawer')
+        self.wait_state('s.pages?.stage === 1')
+        self.assertGreater(self.state()['pages']['count'], 300)
+        # Closed, the pages go back in; open again, they come out again.
+        self.key('#toggleDrawer')
+        self.wait_state('s.pages.stage === 0')
+        self.key('#toggleDrawer')
+        self.wait_state('s.pages.stage === 1')
+        # Also when it is opened again before they are all inside.
+        self.page.evaluate("() => { const b = document.querySelector('#toggleDrawer'); b.click(); b.click(); }")
+        self.page.wait_for_timeout(1500)
+        self.assertEqual(self.state()['pages']['stage'], 1)
+        # Pressing the open drawer again: the storm, and then the library
+        # (?sinsalida keeps the test here).
+        self.press_drawer('C10_F04')
+        self.wait_state('s.pages.stage === 3 && s.pages.left')
+        expect(self.page.locator('.paper-veil')).to_have_css('opacity', '1')
+
     def test_drawer_trembles_and_smoke_follows_the_cursor(self):
         self.page.emulate_media(reduced_motion='no-preference')
         self.load('?debug&sinintro&sinparpadeo')
@@ -479,7 +545,7 @@ class SpaceChecks(unittest.TestCase):
         tags = self.page.locator('.drawer-tag:not(.about-hotspot)')
         expect(tags).to_have_count(5)
         names = [t.lower() for t in tags.all_inner_texts()]
-        for name in ['el vacío', 'plantimanía', 'película analógica', 'teléfono', 'ticket']:
+        for name in ['el vacío', 'plantimanía', 'película analógica', 'teléfono', 'acervo']:
             self.assertTrue(any(name in t for t in names), name)
         self.page.locator('.drawer-tag', has_text='EL VACÍO').focus()
         self.page.keyboard.press('Enter')

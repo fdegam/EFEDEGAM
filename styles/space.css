@@ -200,9 +200,9 @@ button:active:not(:disabled) {
   transform-origin: 0 100%;
   will-change: transform;
 }
-/* «Mantener pulsado para abrir»: at 100 % the loader shows a small sphere
-   of light (scripts/space/orb.js) where drawer 023 will appear. Held for
-   3 s it bursts and the construction wave is born there. The button covers
+/* «Mantener pulsado para abrir»: at 100 % the loader shows a small ball
+   of blue liquid glass (scripts/space/orb.js) where drawer 023 will appear.
+   Held for a moment it bursts and the construction wave is born there. The button covers
    the sphere and its label; holding anywhere on the loader works too. */
 .enter-orb {
   position: fixed;
@@ -424,6 +424,12 @@ body.is-loading .space-header .space-edition {
 }
 .primary-control:hover:not(:disabled) {
   background: #193e28;
+}
+.drawer-link:not([hidden]) {
+  display: block;
+  margin-top: 12px;
+  color: var(--accent);
+  font-size: 13px;
 }
 .project-choices {
   display: flex;
@@ -1017,6 +1023,15 @@ body.lights-off .space-edition {
   z-index: 31;
   background-color: #47622f;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .35 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+/* ACERVO: the last pages cover the view and it turns to paper. */
+.paper-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 31;
+  opacity: 0;
+  background: #ece4d3;
+  pointer-events: none;
 }
 body.ivy-invasion .space-bottom,
 body.ivy-invasion .keycap,

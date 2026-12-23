@@ -84,6 +84,7 @@ let cameraWall = null;
 let bustObject = null; // the iridescent bust that rises out of drawer C11_F05 (scripts/space/bust.js)
 const BUST_DRAWER = "C11_F05"; // «El vacío» // security cameras on the entrance wall (scripts/space/cameras.js)
 let ivy = null; // PLANTIMANÍA (scripts/space/ivy.js)
+let pages = null; // ACERVO (scripts/space/pages.js), asked for when it is near
 let ivyLeft = false; // tests: reached the green, stayed here (?sinsalida)
 let labelCount = 0; // stickers and name cards on the named drawers
 let wallTitle = null; // EFEDEGAM written across the archive, behind the figure
@@ -290,6 +291,8 @@ function updatePanel() {
     ? `CAJÓN ${d.special.code}`
     : drawerLabel(d).toUpperCase();
   const plantKind = d.special?.kind === "plant";
+  const pagesKind = d.special?.kind === "pages";
+  $("#drawerLink").hidden = !pagesKind;
   $("#drawerPanel > p").textContent = projectsKind
     ? open
       ? "Elige una carpeta para consultar su ficha."
@@ -298,6 +301,10 @@ function updatePanel() {
       ? open
         ? "La hiedra se escapa. Vuelve a pulsar el cajón para dejarla crecer."
         : "Abre el cajón: algo crece dentro."
+      : pagesKind
+        ? open
+          ? "Las hojas se escapan. Vuelve a pulsar el cajón para entrar en la biblioteca."
+          : "Abre el cajón: guarda una biblioteca."
       : open
         ? `«${d.special.name}» todavía no tiene su contenido en el archivo.`
         : "Abre el cajón para ver qué guarda.";
@@ -331,6 +338,7 @@ function focusDrawer(d, { keys = true } = {}) {
   if (aboutOpen) closeAbout({ restore: false });
   if (!selected) returnPose = pose();
   setSelected(d);
+  if (d.special.kind === "pages") loadPages();
   const center = d.node.getWorldPosition(new THREE.Vector3());
   center.z -= d.offset;
   const position = center.clone();
@@ -371,8 +379,9 @@ function userInput() {
   }
 }
 function resetCamera() {
-  if (!ready || (ivy && ivy.stage >= 2)) return;
+  if (!ready || leaving()) return;
   if (ivy?.stage === 1) ivy.retreat(performance.now());
+  pages?.retreat(performance.now());
   setSelected(null);
   returnPose = null;
   drawers.forEach((d) => isOpen(d) && toggleDrawer(d, false));
@@ -410,6 +419,17 @@ function setSelectedDrawer(open) {
     );
     return;
   }
+  if (selected.special?.kind === "pages") {
+    if (open) blowPages(selected);
+    else pages?.retreat(performance.now());
+    invalidate();
+    announce(
+      open
+        ? "Acervo: salen disparadas hojas arrancadas de un libro. Vuelve a pulsar el cajón para entrar en la biblioteca."
+        : "Cajón cerrado. Las hojas vuelven a su sitio.",
+    );
+    return;
+  }
   announce(
     open
       ? projectsKind
@@ -418,6 +438,73 @@ function setSelectedDrawer(open) {
       : "Cajón cerrado.",
   );
 }
+
+/** ACERVO: its code comes when the drawer is near, not with the room. */
+let pagesRequest = null;
+const loadPages = () =>
+  (pagesRequest ??= import("./pages.js")
+    .then(({ createPages, LIBRARY_URL }) => {
+      const d = drawers.find((one) => one.special?.kind === "pages");
+      const bounds = new THREE.Box3(new THREE.Vector3(-3.39, 0, 0), new THREE.Vector3(3.39, 2.8, 7.2));
+      $("#drawerLink").href = LIBRARY_URL;
+      pages = createPages(scene, d, sharedUniforms, {
+        bounds,
+        travel: config.drawerTravel,
+        onLeave: () => leaveFor(LIBRARY_URL),
+      });
+      return renderer.compileAsync(pages.group, camera, scene).catch(() => {});
+    })
+    .catch(() => (pagesRequest = null)));
+/** First press on the open… bang: the visitor steps back, the archive shakes. */
+function blowPages(d) {
+  loadPages().then(() => {
+    if (!pages || !isOpen(d) || (pages.stage && !pages.closing)) return;
+    pages.blow(performance.now(), reduced.matches);
+    if (!reduced.matches) {
+      sound.pages(false);
+      setTimeout(() => quake(d, 1), 90);
+      const at = d.node.getWorldPosition(new THREE.Vector3());
+      const position = new THREE.Vector3(at.x * 0.72, Math.min(1.62, at.y - 0.02), 3.5);
+      const quaternion = new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().lookAt(position, new THREE.Vector3(at.x * 0.9, 1.3, 0.4), camera.up),
+      );
+      travelTo({ position, quaternion }, 650);
+    }
+    invalidate();
+  });
+}
+/** The closed drawers jump in their frames, in a wave from `d`. */
+function quake(d, force) {
+  for (const one of drawers) {
+    if (one === d || isOpen(one)) continue;
+    const far = Math.hypot(one.node.position.x - d.node.position.x, one.node.position.y - d.node.position.y);
+    setTimeout(() => {
+      if (isOpen(one)) return;
+      one.v += (one.jolt ?? 0.02) * 26 * force * Math.exp(-far * 0.7);
+      one.active = true;
+      invalidate();
+    }, far * 110);
+  }
+}
+/** Second press: a gale of paper, and the library opens. */
+function stormPages() {
+  if (pages?.stage !== 1) return;
+  const d = selected;
+  pages.storm(performance.now(), reduced.matches);
+  sound.pages(true);
+  if (!reduced.matches) [0, 500, 950, 1350].forEach((ms, i) => setTimeout(() => quake(d, 0.8 + i * 0.3), ms));
+  setSelected(null);
+  returnPose = null;
+  navigation.setEnabled(false);
+  const position = new THREE.Vector3(0.5, 1.45, 4.3);
+  const quaternion = new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().lookAt(position, new THREE.Vector3(0.7, 1.45, 0), camera.up),
+  );
+  travelTo({ position, quaternion }, 2200);
+  announce("Un vendaval de hojas llena la sala. Después se abre la biblioteca.");
+}
+/** Whether the room is being left: nothing else can be pressed. */
+const leaving = () => ivy?.stage >= 2 || pages?.stage >= 2;
 
 /** PLANTIMANÍA, second press: the ivy takes the room, then the camera. */
 function invadeRoom() {
@@ -440,12 +527,15 @@ function invadeRoom() {
     "La hiedra invade la sala y lo cubre todo de verde. Después se abre Plantimanía.",
   );
 }
-function leaveForPlantimania() {
+const leaveForPlantimania = () => leaveFor(PLANTIMANIA_URL);
+// Coming back with the browser's arrow shows the room, not the paper.
+addEventListener("pageshow", (event) => event.persisted && leaving() && location.reload());
+function leaveFor(url) {
   if (new URLSearchParams(location.search).has("sinsalida")) {
     ivyLeft = true; // tests: stay on the green
     return;
   }
-  location.assign(PLANTIMANIA_URL);
+  location.assign(url);
 }
 
 /* ------------------------------------------------------------------ */
@@ -513,7 +603,7 @@ function pick(clientX, clientY) {
 }
 function tap(clientX, clientY) {
   if (intro) return finishIntro();
-  if (ivy && ivy.stage >= 2) return; // the ivy has the room now
+  if (leaving()) return; // the ivy, or the paper, has the room now
   const hit = pick(clientX, clientY);
   // The cameras turn to the touched point for a moment.
   cameraWall?.setPointer(raycaster.ray, "touch");
@@ -532,6 +622,7 @@ function tap(clientX, clientY) {
     if (d.special) {
       if (selected === d && d.special.kind === "plant" && ivy?.stage === 1)
         invadeRoom();
+      else if (selected === d && d.special.kind === "pages" && pages?.stage === 1 && isOpen(d)) stormPages();
       else if (selected === d) {
         const open = !isOpen(d);
         setSelectedDrawer(open);
@@ -610,15 +701,20 @@ function updateHotspots() {
 /* ------------------------------------------------------------------ */
 const GATHER = [1000, 5000]; // ms: the figure gathering
 const INTRO = { hold: 2300, rush: 1250, brake: 1100 };
+/** The construction's points and lines: made while the entrance waits. */
+function prepareReveal() {
+  if (reveal && !reveal.finished) return;
+  room.updateMatrixWorld(true);
+  const centre = projectDrawer.node.getWorldPosition(new THREE.Vector3());
+  centre.z += 0.05; // the wave is born at the front of drawer 023
+  reveal = createReveal(scene, revealMeshes(), centre);
+}
 function startIntro() {
   const from = initialPose();
   const creep = from.position.clone().add(new THREE.Vector3(0, 0.03, -0.32));
   intro = { start: performance.now(), from, creep, to: arrivalPose() };
   drawers.forEach((d) => (d.jolted = false));
-  room.updateMatrixWorld(true);
-  const centre = projectDrawer.node.getWorldPosition(new THREE.Vector3());
-  centre.z += 0.05; // the wave is born at the front of drawer 023
-  reveal = createReveal(scene, revealMeshes(), centre);
+  prepareReveal();
   // The entrance sound (burst, wave, tubes by zone) is anchored to this
   // instant: if the audio only starts later, it joins where the room is.
   if (!reduced.matches) sound.intro(intro.start, BUILD_ZONES);
@@ -824,6 +920,7 @@ function renderFrame(time) {
   }
   if (stepTremble(time)) drawerMoving = true;
   if (ivy && ivy.update(time)) drawerMoving = true;
+  if (pages?.update(time, camera)) drawerMoving = true;
   // The light switch: tubes going out (or coming on) one by one.
   if ((!reveal || reveal.finished) && lightsChanging)
     lightsChanging = updateLights(time);
@@ -1448,11 +1545,13 @@ function openRoom() {
   $("#enterRoom").hidden = true;
 }
 /**
- * «Mantener pulsado para abrir»: at 100 % the loader shows a sphere of
- * light (scripts/space/orb.js) exactly where drawer 023 will appear. Held
- * for a moment (HOLD in orb.js) — mouse, finger, Space or Enter — it beats ever harder, bursts,
- * and the construction wave is born there. The first press also unlocks
- * the sound (browsers only allow it after a gesture).
+ * «Mantener pulsado para abrir»: at 100 % the loader shows a small ball of
+ * blue liquid glass (scripts/space/orb.js) exactly where drawer 023 will
+ * appear. Held for a moment (HOLD in orb.js) — mouse, finger, Space or
+ * Enter — it beats ever harder, bursts, and the construction wave is born
+ * there. The press also unlocks the sound: browsers only allow it after a
+ * gesture, and a finger only counts as one when it LIFTS. So under a finger
+ * the ball stays charged and bursts on release: seen and heard at once.
  */
 let awaitingEnter = false,
   orb = null;
@@ -1485,7 +1584,13 @@ function awaitEnter() {
   const button = $("#enterRoom");
   const loader = $("#loadingState");
   button.hidden = false;
-  orb = createOrb($("#enterOrb"), {
+  const label = button.querySelector(".enter-label");
+  orb = createOrb($("#enterOrb"));
+  orb.listen({
+    onArmed: () => {
+      label.textContent = "Suelta para abrir";
+      announce("Suelta para abrir.");
+    },
     onHold: (k) => sound.charge(k),
     onOpen: () => {
       cleanup();
@@ -1501,19 +1606,29 @@ function awaitEnter() {
   // No automatic focus (it would underline the label): Space and Enter work
   // anywhere, and Tab reaches the button.
   announce("Sala preparada. Mantén pulsado un momento para abrir.");
+  // Ready before it is needed, so that the burst does not stumble.
+  setTimeout(() => {
+    if (!awaitingEnter || failed) return;
+    prepareReveal();
+    renderer.compileAsync(scene, camera).catch(() => {});
+  }, 250);
   const press = (event) => {
     if (event.type === "keydown") {
       if (event.repeat || !(event.code === "Space" || event.key === "Enter")) return;
       event.preventDefault();
     } else if (event.button > 0) return;
     sound.unlock();
-    orb.hold(true);
+    const finger = event.type === "pointerdown" && event.pointerType !== "mouse";
+    orb.hold(true, { waits: () => finger && !sound.muted && !sound.running });
     button.classList.add("is-holding");
   };
   const release = (event) => {
     if (event.type === "keyup" && !(event.code === "Space" || event.key === "Enter")) return;
-    orb.hold(false);
     button.classList.remove("is-holding");
+    if (event.type === "pointercancel" || event.type === "blur") return orb.hold(false, { lost: true });
+    if (!orb.armed) return orb.hold(false);
+    // The finger has lifted: it bursts as soon as the sound is awake.
+    Promise.race([sound.unlock(), new Promise((done) => setTimeout(done, 300))]).then(() => orb.hold(false));
   };
   // A press anywhere on the loader counts, so it does not need precision.
   const listeners = [
@@ -1650,7 +1765,7 @@ const openAbout = () => openPart("torso", "torso");
  * owner's collage); any other part comes with «Sobre mí» at its side.
  */
 function openPart(zone, boneName = null, workId = null) {
-  if (!ready || intro || failed || aboutOpen || (ivy && ivy.stage >= 2)) return;
+  if (!ready || intro || failed || aboutOpen || leaving()) return;
   if (!kit) return void loadKit().then(() => kit && openPart(zone, boneName, workId));
   const { apps, createAppsSphere, createPainting, createStage, poseFor } = kit;
   const work = kit.paintings.find((w) => w.id === workId) ?? chooseWork(zone);
@@ -1981,7 +2096,7 @@ setInterval(() => {
     document.hidden ||
     intro ||
     lightsChanging ||
-    (ivy && ivy.stage >= 2)
+    leaving()
   )
     return;
   flickerTube();
@@ -2120,13 +2235,14 @@ export function getRoomState() {
     reveal: revealState(),
     lights: lightsState(),
     awaitingEnter,
-    entrance: orb ? { holding: orb.holding, held: orb.held, opened: orb.opened } : null,
+    entrance: orb ? { holding: orb.holding, armed: orb.armed, held: orb.held, opened: orb.opened } : null,
     sound: {
       intro: sound.introState,
       muted: sound.muted,
       created: sound.created,
       running: sound.running,
     },
+    pages: pages ? { stage: pages.stage, count: pages.count, left: ivyLeft } : null,
     ivy: ivy ? { stage: ivy.stage, leaves: ivy.leaves, left: ivyLeft } : null,
     labels: labelCount,
     building: Boolean(reveal && !reveal.finished),

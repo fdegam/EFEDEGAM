@@ -207,11 +207,12 @@ export function createSound() {
   function unlock() {
     if (!ctx) build();
     if (ctx && !muted && ctx.state !== "running")
-      ctx.resume().then(playIntro, () => {});
-    else playIntro();
+      return ctx.resume().then(playIntro, () => {});
+    playIntro();
+    return Promise.resolve();
   }
   // On a phone a finger only counts as a gesture when it lifts.
-  for (const name of ["pointerdown", "pointerup", "keydown", "touchend", "click"])
+  for (const name of ["pointerdown", "mousedown", "pointerup", "keydown", "touchend", "click"])
     addEventListener(name, unlock, { capture: true, passive: true });
   document.addEventListener("visibilitychange", () => {
     if (!ctx) return;
@@ -371,7 +372,8 @@ export function createSound() {
     get created() {
       return !!ctx;
     },
-    /** Called from a gesture handler: creates or resumes the context. */
+    /** Called from a gesture handler: creates or resumes the context.
+        Resolves when it sounds (perhaps never, if it was not a gesture). */
     unlock,
     onReady(fn) {
       listeners.add(fn);
@@ -394,6 +396,7 @@ export function createSound() {
      */
     charge(k) {
       if (!ctx) return;
+      k = Math.max(0, k);
       const t = ctx.currentTime;
       if (!chargeVoice) {
         if (k <= 0) return;
@@ -423,6 +426,34 @@ export function createSound() {
         tone(t + d, { freq: f, gain: 0.018 / (1 + i * 0.4), length: 0.5 });
       });
       burst(t, { freq: open ? 5200 : 2600, q: 0.7, gain: 0.025, length: 0.25 });
+    },
+    /**
+     * ACERVO. The blast: a blow, wood, and paper ripped and beaten by the
+     * air, with after-shocks. `storm`: a gale that keeps growing.
+     */
+    pages(storm) {
+      if (!live()) return;
+      const t = ctx.currentTime + 0.08;
+      const flap = (when, force) => {
+        burst(when, { freq: 500 + Math.random() * 1300, q: 0.8, gain: 0.05 * force, length: 0.03 + Math.random() * 0.05 });
+        burst(when + 0.012, { freq: 2400 + Math.random() * 3000, q: 1.2, gain: 0.035 * force, length: 0.02 + Math.random() * 0.04 });
+      };
+      const blow = (when, force) => {
+        tone(when, { freq: 52, gain: 0.12 * force, length: 0.5 });
+        burst(when, { freq: 210, q: 0.6, gain: 0.2 * force, length: 0.16, type: "lowpass" });
+        burst(when, { freq: 1500, q: 0.4, gain: 0.1 * force, length: 0.5 }); // the tear
+        for (let i = 0; i < 26 * force; i++) flap(when + Math.pow(Math.random(), 1.6) * 0.9, force);
+      };
+      if (!storm) {
+        blow(t, 1);
+        [0.42, 0.8, 1.25, 1.9].forEach((later, i) => blow(t + later, 0.5 - i * 0.08));
+        for (let i = 0; i < 40; i++) flap(t + 1 + Math.random() * 5, 0.22 * Math.random());
+        return;
+      }
+      for (let i = 0; i < 4; i++) blow(t + i * 0.45, 0.6 + i * 0.13);
+      for (let i = 0; i < 9; i++)
+        burst(t + i * 0.38, { freq: 350 + i * 130, q: 0.5, gain: 0.03 + i * 0.011, length: 0.8 }); // the wind
+      for (let i = 0; i < 190; i++) flap(t + 3.5 * Math.sqrt(Math.random()), 0.3 + Math.random() * 0.5);
     },
     /** The heart of the sphere: two beats, the burst `after` seconds, the
         rays running out and the views taking their places. */
