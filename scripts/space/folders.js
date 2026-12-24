@@ -4,8 +4,9 @@ import { applyReveal } from "./reveal.js";
 /**
  * Kraft hanging folders for drawer 023, after the owner's reference photo
  * (Drive › Referencias: an open drawer packed with manila folders, staggered
- * tabs and white labels). The six project folders carry their title and a
- * small mark of their colour; the rest fill the drawer.
+ * tabs and white labels). The project folders carry their title and a small
+ * mark of their colour; the rest fill the drawer. Pressed, a project's folder
+ * comes out, up to the eye, opens, and its white sheet becomes the page.
  *
  * Drawn as instances (6 draw calls for 32 folders) while each folder still
  * leans, sways and lifts on its own.
@@ -16,7 +17,14 @@ import { applyReveal } from "./reveal.js";
 // Leaning back moves each top ~5 cm towards the back: start further forward.
 const INNER = { floor: -0.092, front: -0.04, back: -0.405 };
 const COUNT = 32;
-const PROJECT_SLOTS = [3, 8, 13, 18, 23, 28]; // where the six projects sit
+/** Where the projects sit: together around the middle, spread out as they grow. */
+const slots = (n) =>
+  Array.from({ length: n }, (_, k) =>
+    n <= 6 ? 3 + 5 * (Math.floor((6 - n) / 2) + k) : Math.round(1 + (k * (COUNT - 3)) / (n - 1)),
+  );
+/** How much of the page's white covers the screen, with a folder `out` (0–1). */
+export const paperOver = (out) => Math.min(1, Math.max(0, ((out ?? 0) - 0.84) / 0.14));
+const TAKE = 1.55; // seconds from the drawer to the page
 const W = 0.405; // leaf width
 const H = 0.168; // back leaf height: tabs reach the rim, as in the photo
 const TAB = { width: 0.1, height: 0.024 };
@@ -124,6 +132,7 @@ function leafWithTab(tabCentre) {
 }
 
 export function buildFolders(projects) {
+  const places = slots(projects.length);
   const kraft = kraftTexture();
   // Paper follows the room's light: it darkens when the lights go out.
   const paper = (color, map = null) => {
@@ -142,7 +151,7 @@ export function buildFolders(projects) {
   const step = (INNER.front - INNER.back) / (COUNT - 1);
   const folders = [];
   for (let i = 0; i < COUNT; i++) {
-    const projectIndex = PROJECT_SLOTS.indexOf(i);
+    const projectIndex = places.indexOf(i);
     folders.push({
       projectIndex,
       tab: i % 3,
@@ -171,6 +180,8 @@ export function buildFolders(projects) {
   const group = new THREE.Group();
   group.name = "Drawer_023_Folders";
   const parts = [];
+  let leaf = -1,
+    page = -1; // which part is the front leaf, and which the white sheet
   const add = (geometry, material, members, local) => {
     const mesh = new THREE.InstancedMesh(geometry, material, members.length);
     mesh.frustumCulled = false; // a handful of folders inside one drawer
@@ -196,6 +207,7 @@ export function buildFolders(projects) {
       .makeTranslation(0, 0, 0.0045)
       .multiply(new THREE.Matrix4().makeRotationX(0.06)), // a slight V
   );
+  leaf = parts.length;
   add(
     front,
     paper(new THREE.Color(1.04, 1.02, 1), kraft),
@@ -204,6 +216,7 @@ export function buildFolders(projects) {
   );
   const sheet = new THREE.PlaneGeometry(W - 0.03, H);
   sheet.translate(0, H / 2, 0);
+  page = parts.length;
   add(
     sheet,
     paper("#ecebe4"),
@@ -247,6 +260,8 @@ export function buildFolders(projects) {
   );
 
   const m = new THREE.Matrix4(),
+    part = new THREE.Matrix4(),
+    white = new THREE.Color(),
     q = new THREE.Quaternion(),
     e = new THREE.Euler(),
     p = new THREE.Vector3(),
@@ -256,18 +271,55 @@ export function buildFolders(projects) {
   );
   let sway = 0,
     swayV = 0,
-    hovered = -1;
+    hovered = -1,
+    taken = null; // { i, camera, t: 0 in the drawer … 1 the page, way }
+  const share = (t, a, b) => ((t = Math.min(1, Math.max(0, (t - a) / (b - a)))), t * t * (3 - 2 * t));
+  const at = new THREE.Vector3(),
+    turn = new THREE.Quaternion(),
+    size = new THREE.Vector3(),
+    goal = new THREE.Vector3(),
+    eye = new THREE.Vector3(),
+    inverse = new THREE.Matrix4();
+  /** The folder on its way: up out of the drawer, to the eye, and open. */
+  function carry(home) {
+    const { camera, t } = taken;
+    group.updateWorldMatrix(true, false);
+    m.multiplyMatrices(group.matrixWorld, home).decompose(at, turn, size);
+    const high = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2;
+    // Whole on the screen; on a phone, near enough to stay clear of the rest.
+    const far = Math.min(0.74, Math.max(H / (high * 0.6), W / (high * camera.aspect * 0.86)));
+    camera.getWorldDirection(eye).multiplyScalar(far).add(camera.position);
+    goal.set(0, -H / 2, 0).applyQuaternion(camera.quaternion).add(eye);
+    at.y += 0.2 * share(t, 0, 0.4);
+    // Those at the back clear the drawer above on their way up.
+    at.z += Math.max(0, -0.2 - folders[taken.i].z) * share(t, 0, 0.2);
+    at.lerp(goal, share(t, 0.15, 0.66));
+    turn.slerp(camera.quaternion, share(t, 0.16, 0.62));
+    taken.far = far;
+    return inverse.copy(group.matrixWorld).invert().multiply(m.compose(at, turn, size)).clone();
+  }
   function place() {
     const frame = folders.map((f) => {
       e.set(f.tilt + sway * f.swayGain, f.yaw, f.roll);
       p.set(f.x, f.y + f.lift, f.z);
       return new THREE.Matrix4().compose(p, q.setFromEuler(e), one);
     });
+    if (taken) frame[taken.i] = carry(frame[taken.i]);
     parts.forEach(({ mesh, members }, k) => {
-      members.forEach((i, j) =>
-        mesh.setMatrixAt(j, m.multiplyMatrices(frame[i], locals[k][j])),
-      );
+      members.forEach((i, j) => {
+        // Out of the drawer's shade, its sheet is white.
+        if (k === page) mesh.setColorAt(j, white.setScalar(i === taken?.i ? 1 + 0.75 * share(taken.t, 0.3, 0.75) : 1));
+        m.multiplyMatrices(frame[i], locals[k][j]);
+        if (i === taken?.i) {
+          // The front leaf falls open on its lower edge; the sheet comes on
+          // until there is nothing else to see.
+          if (k === leaf) m.multiply(part.makeRotationX(2.5 * share(taken.t, 0.56, 0.86)));
+          if (k === page) m.multiply(part.makeTranslation(0, 0, (taken.far - 0.075) * share(taken.t, 0.72, 1)));
+        }
+        mesh.setMatrixAt(j, m);
+      });
       mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     });
   }
   place();
@@ -283,8 +335,33 @@ export function buildFolders(projects) {
     setHovered(index) {
       hovered = index ?? -1;
     },
+    /** Takes a project's folder out: `out` goes from 0 to 1. */
+    take(index, camera) {
+      const i = places[index];
+      if (i !== undefined) taken = { i, camera, t: 0, way: 1, far: 1 };
+    },
+    /** Puts it back; `index`, if the visitor returns to a drawer just drawn. */
+    putBack(index = null, camera = null, from = 1) {
+      if (index !== null && places[index] !== undefined) taken = { i: places[index], camera, t: from, way: -1, far: 1 };
+      else if (taken) Object.assign(taken, { t: from, way: -1 });
+    },
+    /** How far out the taken folder is, or null: all of them are in. */
+    get out() {
+      return taken ? taken.t : null;
+    },
+    /** Where a project's tab is on the screen, in pixels. */
+    screenOf(index, camera) {
+      const f = folders[places[index]];
+      at.set(TAB_X[f.tab], H + TAB.height / 2, 0).applyEuler(e.set(f.tilt, f.yaw, f.roll)).add(p.set(f.x, f.y, f.z));
+      group.localToWorld(at).project(camera);
+      return [((at.x + 1) / 2) * innerWidth, ((1 - at.y) / 2) * innerHeight];
+    },
     /** Returns true while anything is still moving. */
     update(dt, drawerAcceleration) {
+      if (taken) {
+        taken.t = Math.min(1, Math.max(0, taken.t + (taken.way * dt) / TAKE));
+        if (taken.t === 0 && taken.way < 0) taken = null;
+      }
       const steps = Math.max(1, Math.ceil(dt / (1 / 240)));
       const h = dt / steps;
       for (let s = 0; s < steps; s++) {
@@ -301,8 +378,9 @@ export function buildFolders(projects) {
         }
       }
       sway = THREE.MathUtils.clamp(sway, -0.09, 0.09);
-      let moving = Math.abs(sway) > 3e-4 || Math.abs(swayV) > 4e-3;
-      if (!moving) sway = swayV = 0;
+      const swaying = Math.abs(sway) > 3e-4 || Math.abs(swayV) > 4e-3;
+      if (!swaying) sway = swayV = 0;
+      let moving = swaying || (taken !== null && !(taken.t === 1 && taken.way > 0));
       for (const f of folders) {
         const goal =
           f.projectIndex >= 0 && f.projectIndex === hovered ? LIFT : 0;

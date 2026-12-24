@@ -55,6 +55,7 @@
     <link rel="modulepreload" href="scripts/space/reveal.js" />
     <link rel="modulepreload" href="scripts/space/navigation.js" />
     <link rel="modulepreload" href="scripts/space/folders.js" />
+    <link rel="modulepreload" href="scripts/space/archive.js" />
     <link rel="modulepreload" href="scripts/space/ivy.js" />
     <link rel="modulepreload" href="scripts/space/figure.js" />
     <link rel="modulepreload" href="scripts/space/human-points.js" />
@@ -214,63 +215,18 @@
         >
           <h2 id="errorTitle">El archivo sigue abierto.</h2>
           <p id="errorMessage">
-            Aquí puedes consultar las carpetas del portfolio.
+            Aquí tienes los proyectos.
           </p>
           <button id="retryScene" class="js-only" type="button">
             Reintentar la sala
           </button>
-          <div id="fallbackProjects" class="fallback-projects" data-nosnippet>
+          <div id="fallbackProjects" class="fallback-projects">
             <!-- PROJECT_FALLBACK:start -->
-
-            <details>
-              <summary>Espacios imaginados</summary>
-              <p class="fallback-category">Arquitectura · FICHA DE EJEMPLO</p>
-              <p>
-                Aquí irán proyectos de arquitectura, renders, planos y procesos
-                de diseño.
-              </p>
-            </details>
-
-            <details>
-              <summary>Cortar y pegar</summary>
-              <p class="fallback-category">Fotomontajes · FICHA DE EJEMPLO</p>
-              <p>
-                Composiciones, recortes, fotomontajes y nuevas maneras de mirar.
-              </p>
-            </details>
-
-            <details>
-              <summary>De mi cuaderno</summary>
-              <p class="fallback-category">Dibujos · FICHA DE EJEMPLO</p>
-              <p>Dibujos, croquis e ideas que todavía no tienen forma.</p>
-            </details>
-
-            <details>
-              <summary>Dentro del estudio</summary>
-              <p class="fallback-category">
-                Arquitectura profesional · FICHA DE EJEMPLO
-              </p>
-              <p>
-                Una selección de trabajos profesionales, cuando esté autorizada
-                su publicación.
-              </p>
-            </details>
-
-            <details>
-              <summary>Cosas que se tocan</summary>
-              <p class="fallback-category">Objetos · FICHA DE EJEMPLO</p>
-              <p>
-                Diseños, prototipos, impresiones 3D y experimentos materiales.
-              </p>
-            </details>
-
-            <details>
-              <summary>Sin clasificar</summary>
-              <p class="fallback-category">Experimentos · FICHA DE EJEMPLO</p>
-              <p>
-                Para todo aquello que se resiste a encajar en una categoría.
-              </p>
-            </details>
+            <a href="portfolio/parasitar/">
+              <span class="fallback-title">Parasitar</span>
+              <span class="fallback-category">Proyectos VIII A</span>
+              <span>Un antiguo instituto se transforma en estufa fría, junto a una residencia, un colegio público y un centro ocupacional.</span>
+            </a>
             <!-- PROJECT_FALLBACK:end -->
           </div>
         </section>
@@ -330,8 +286,8 @@
           ×
         </button>
         <span id="drawerCode" class="drawer-code">CAJÓN 023</span>
-        <h2 id="drawerTitle">Un cajón, seis posibilidades.</h2>
-        <p>Abre el cajón para descubrir las carpetas del archivo.</p>
+        <h2 id="drawerTitle">Proyectos</h2>
+        <p>Abre el cajón para ver las carpetas.</p>
         <button
           id="toggleDrawer"
           class="primary-control"
@@ -343,7 +299,6 @@
         </button>
         <a id="drawerLink" class="drawer-link" hidden>Ir a mi biblioteca ↗</a>
         <div id="projectChoices" class="project-choices" hidden></div>
-        <p class="folder-hint">6 carpetas · desplázate para verlas todas</p>
       </section>
       <div class="space-bottom js-only">
         <p id="movementHelp" class="movement-help">
@@ -401,49 +356,8 @@
       <p id="sceneStatus" class="sr-only" role="status" aria-live="polite">
         Cargando el espacio interactivo.
       </p>
-      <dialog
-        id="projectDialog"
-        class="project-dialog"
-        aria-labelledby="projectTitle"
-      >
-        <button
-          id="closeProjectDialog"
-          class="dialog-close"
-          type="button"
-          aria-label="Cerrar proyecto"
-        >
-          ×
-        </button>
-        <div id="projectArt" class="project-art" aria-hidden="true">
-          <span id="projectWord"></span>
-        </div>
-        <div class="project-copy">
-          <span id="projectCategory" class="project-category"></span>
-          <h2 id="projectTitle"></h2>
-          <p id="projectDescription"></p>
-          <p class="demo-note">
-            FICHA DE EJEMPLO · PENDIENTE DE TRABAJOS REALES
-          </p>
-          <button id="nextProject" type="button">
-            Siguiente carpeta
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 20 20"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path
-                d="M5 15 15 5M5 5h10v10"
-                stroke="currentColor"
-                stroke-width="1.4"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </button>
-        </div>
-      </dialog>
+      <!-- The white sheet of a project's folder: it becomes its page. -->
+      <div id="folderSheet" class="folder-sheet" aria-hidden="true"></div>
     </main>
   </body>
 </html>

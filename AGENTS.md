@@ -18,4 +18,6 @@ Consulta [README.md](README.md) para la estructura, el arranque y las comprobaci
 
 ## Dirección del portfolio
 
-La sala 3D es el portfolio y se carga directamente desde `index.html`. No es una sección secundaria ni requiere un menú de acceso. Conserva las fichas y la alternativa accesible dentro de la misma página; no recuperes la antigua sala CSS ni una portada intermedia. `espacio.html` solo redirige a la entrada principal para mantener enlaces antiguos.
+La sala 3D es la entrada principal y se carga directamente desde `index.html`. No es una sección secundaria ni requiere un menú de acceso. Conserva la lista de proyectos y la alternativa accesible dentro de la misma página; no recuperes la antigua sala CSS ni una portada intermedia. `espacio.html` solo redirige a la entrada principal para mantener enlaces antiguos.
+
+Por decisión del propietario, los proyectos tienen además un enlace propio para enviar: `portfolio/` (el cajón 023 abierto y la lista, sin entrada) y una página por proyecto. Un proyecto de un estudio, cliente o concurso solo entra en el repositorio cuando el propietario confirme que tiene permiso por escrito: el repositorio es público y su historial también.

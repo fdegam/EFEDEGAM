@@ -74,29 +74,26 @@ class WebsiteChecks(unittest.TestCase):
         self.assertEqual((card['url'], card['mainEntity']['alternateName']), (home, 'EFEDEGAM'))
         # Only the name is public: no address, mail or telephone.
         self.assertEqual(set(card['mainEntity']), {'@type', 'name', 'alternateName', 'url'})
-        # The sample cards are not what a search result should quote.
-        expect(self.page.locator('#fallbackProjects')).to_have_attribute('data-nosnippet', '')
         self.assertTrue((ROOT / meta('og:image').removeprefix(home)).is_file())
         places = [e.text for e in ET.parse(ROOT / 'sitemap.xml').getroot().iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
-        self.assertEqual(places, [home])
+        pages = [home + 'portfolio/'] + [f'{home}portfolio/{p.name}/' for p in sorted((ROOT / 'portfolio').iterdir()) if p.is_dir()]
+        self.assertEqual((places[0], sorted(places[1:])), (home, sorted(pages)))
 
     def test_projects_readable_without_javascript(self):
         expect(self.page.locator('#sceneError')).to_be_visible()
         expect(self.page.locator('#sceneViewport')).to_have_attribute('aria-busy', 'false')
         expect(self.page.locator('#scenePoster')).to_be_visible()
-        choices = self.page.locator('#fallbackProjects details')
-        expect(choices).to_have_count(6)
-        choices.first.locator('summary').click()
-        expect(choices.first.locator('p').last).to_be_visible()
         expect(self.page.locator('#retryScene')).not_to_be_visible()
         expect(self.page.locator('#loadingState')).not_to_be_visible()
+        first = self.page.locator('#fallbackProjects a').first
+        title = first.locator('.fallback-title').inner_text()
+        first.click()
+        expect(self.page.locator('h1')).to_have_text(title)
 
     def test_mobile_native_fallback_fits(self):
         self.page.set_viewport_size({'width':390,'height':844})
         expect(self.page.locator('#sceneError')).to_be_visible()
-        last = self.page.locator('#fallbackProjects details').last
-        last.locator('summary').click()
-        expect(last.locator('p').last).to_be_visible()
+        expect(self.page.locator('#fallbackProjects a').last).to_be_visible()
         rect = self.page.locator('#sceneError').bounding_box()
         self.assertGreaterEqual(rect['x'], 0)
         self.assertLessEqual(rect['x'] + rect['width'], 390)

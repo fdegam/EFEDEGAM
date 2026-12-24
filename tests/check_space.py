@@ -157,20 +157,45 @@ class SpaceChecks(unittest.TestCase):
         opened = self.state()
         self.assertTrue(opened['isOpen'])
         self.assertAlmostEqual(opened['drawerZ'] - closed['drawerZ'], .34, places=4)
-        choices = self.page.locator('#projectChoices button')
-        expect(choices).to_have_count(6)
-        for index in range(6):
-            expected = choices.nth(index).inner_text()
-            self.key(choices.nth(index))
-            expect(self.page.locator('#projectDialog')).to_be_visible()
-            expect(self.page.locator('#projectTitle')).to_have_text(expected)
-            self.page.keyboard.press('Escape')
-            expect(self.page.locator('#projectDialog')).not_to_be_visible()
+        # Each folder is a real project with a page of its own.
+        for link in self.page.locator('#projectChoices a').all():
+            self.assertRegex(link.get_attribute('href'), r'^portfolio/[a-z0-9-]+/$')
         self.key('#backToExplore')
         self.assertEqual(self.state()['camera'], before)
         self.assertFalse(self.state()['selected'])
         self.key('#resetCamera')
         self.assertFalse(self.state()['isOpen'])
+
+    def test_a_project_opens_and_returns_to_the_open_drawer(self):
+        # Without motion: straight to the page, and straight back to the drawer.
+        self.load()
+        self.key('#focusProjects')
+        self.key('#toggleDrawer')
+        self.key(self.page.locator('#projectChoices a').first)
+        expect(self.page).to_have_url(re.compile(r'/portfolio/[a-z0-9-]+/$'))
+        self.page.locator('#back').click()
+        expect(self.page.locator('#sceneViewport')).to_have_class(re.compile('is-ready'), timeout=420000)
+        state = self.state()
+        self.assertTrue(state['isOpen'])
+        self.assertTrue(state['selected'])
+        self.assertFalse(state['taking'])
+        self.assertEqual(self.page.evaluate('location.search'), '')
+
+    def test_folder_comes_out_becomes_the_page_and_goes_back(self):
+        self.page.emulate_media(reduced_motion='no-preference')
+        self.load('?debug&sinintro&sinparpadeo&sinsalida')
+        self.page.evaluate("__efedegam.drawer('C07_F06', true)")
+        self.wait_state('s.isOpen && s.drawerZ > 0')
+        self.key(self.page.locator('#projectChoices a').first)
+        self.wait_state('s.taking && s.folderOut === 1')
+        expect(self.page.locator('#folderSheet')).to_have_css('opacity', '1')
+        self.page.mouse.click(480, 270)  # nothing else can be pressed meanwhile
+        self.assertTrue(self.state()['taking'])
+        # The browser's arrow, with the room still in its memory.
+        self.page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+        self.wait_state('!s.taking && s.folderOut === null')
+        expect(self.page.locator('#folderSheet')).to_have_css('opacity', '0')
+        self.assertTrue(self.state()['isOpen'])
 
     def test_mobile_touch_controls_and_dialog(self):
         self.context.close()
@@ -186,9 +211,7 @@ class SpaceChecks(unittest.TestCase):
         self.assertNotEqual(self.state()['camera']['position'], before)
         self.key('#focusProjects')
         self.key('#toggleDrawer')
-        self.key(self.page.locator('#projectChoices button').last)
-        expect(self.page.locator('#projectTitle')).to_have_text('Sin clasificar')
-        self.page.locator('#closeProjectDialog').tap()
+        expect(self.page.locator('#projectChoices a').last).to_be_attached()
         self.key('#backToExplore')
         # Nothing explains the room on screen: no buttons, no cards.
         self.page.touchscreen.tap(195, 690)
@@ -714,11 +737,11 @@ class SpaceChecks(unittest.TestCase):
         self.page.goto(self.url + '/', wait_until='networkidle')
         expect(self.page.locator('#sceneError')).to_be_visible()
         expect(self.page.locator('#scenePoster')).to_be_visible()
-        expect(self.page.locator('#fallbackProjects details')).to_have_count(6)
-        first = self.page.locator('#fallbackProjects details').first
-        first.locator('summary').click()
-        expect(first.locator('p').last).to_be_visible()
         expect(self.page.locator('#sceneViewport')).to_have_attribute('aria-busy', 'false')
+        first = self.page.locator('#fallbackProjects a').first
+        title = first.locator('.fallback-title').inner_text()
+        first.click()
+        expect(self.page.locator('h1')).to_have_text(title)
 
     def test_animated_focus_completes_and_idle_render_stops(self):
         self.page.emulate_media(reduced_motion='no-preference')

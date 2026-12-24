@@ -1,16 +1,24 @@
 import * as THREE from "three";
 import { GLTFLoader } from "../../vendor/three/addons/loaders/GLTFLoader.js";
-import { mergeGeometries } from "../../vendor/three/addons/utils/BufferGeometryUtils.js";
 import { MeshoptDecoder } from "../../vendor/three/addons/libs/meshopt_decoder.module.js";
 import { RoomNavigation } from "./navigation.js";
-import { projects } from "../projects.js";
+import { pageOf, projects } from "../projects.js";
 import { specialDrawers } from "../drawers.js";
 import { about } from "../about.js";
-import { buildFolders } from "./folders.js";
+import { buildFolders, paperOver } from "./folders.js";
+import {
+  batchDrawers,
+  findDrawers,
+  loadEnvironment,
+  loadLightmaps,
+  slideDrawer,
+  SLIDE,
+  viewInto,
+  withLightmap,
+} from "./archive.js";
 import {
   BUILD,
   BUILD_ZONES,
-  applyReveal,
   flickerPanels,
   createReveal,
   patchCeiling,
@@ -71,7 +79,7 @@ let frame = 0,
 let selected = null, // drawer the camera is focused on
   ready = false,
   failed = false;
-const projectDialog = $("#projectDialog");
+const folderSheet = $("#folderSheet");
 const raycaster = new THREE.Raycaster(),
   pointer = new THREE.Vector2(),
   projected = new THREE.Vector3();
@@ -89,6 +97,7 @@ const BUST_DRAWER = "C11_F05"; // «El vacío» // security cameras on the entra
 let ivy = null; // PLANTIMANÍA (scripts/space/ivy.js)
 let pages = null; // ACERVO (scripts/space/pages.js), asked for when it is near
 let gone = false; // leaving for another page
+let taking = null; // { url, left }: a project's folder is out of the drawer
 let ivyLeft = false; // tests: reached the green, stayed here (?sinsalida)
 let labelCount = 0; // stickers and name cards on the named drawers
 let mercury = null; // EFEDEGAM in liquid metal, behind the figure (scripts/space/mercury.js)
@@ -131,7 +140,7 @@ function tremble(d, after = 250) {
   clearTimeout(trembleTimer);
   if (!d || reduced.matches) return;
   trembleTimer = setTimeout(() => {
-    if (selected !== d || isOpen(d) || d.active || projectDialog.open) return;
+    if (selected !== d || isOpen(d) || d.active || taking) return;
     if (!journey) {
       trembling = { d, start: performance.now() };
       sound.rattle();
@@ -206,22 +215,6 @@ function swayCamera(time) {
     camera.quaternion.copy(was.quaternion);
   };
 }
-/*
- * Drawers run on ball-bearing slides: a hand pulls them along a smooth
- * path (`lead`, zero speed and acceleration at both ends) and the drawer,
- * with its mass, follows it through a damped spring. It starts gently,
- * glides, and settles at its stop with a few millimetres of give.
- */
-// Opening settles with a few millimetres of give; closing is critically
-// damped, like a soft-close slide, so it never knocks on the frame.
-const SLIDE = {
-  open: 0.62,
-  close: 0.6,
-  omega: 17,
-  zetaOpen: 0.72,
-  zetaClose: 1,
-};
-const smootherstep = (t) => t * t * t * (t * (6 * t - 15) + 10);
 function animateDrawer(d, target, haste = 1) {
   d.target = target;
   if (reduced.matches) {
@@ -246,44 +239,7 @@ function animateDrawer(d, target, haste = 1) {
   }
   invalidate();
 }
-/** Advances one drawer; returns true while it still moves. */
-function stepDrawer(d, time, dt) {
-  if (d.motion) {
-    const t = Math.min(1, (time - d.motion.start) / d.motion.duration);
-    d.lead = THREE.MathUtils.lerp(d.motion.from, d.motion.to, smootherstep(t));
-    if (t === 1) d.motion = null;
-  }
-  const { omega } = SLIDE;
-  const zeta = d.target > 0.001 ? SLIDE.zetaOpen : SLIDE.zetaClose;
-  const max = config.drawerTravel + 0.004;
-  const steps = Math.max(1, Math.ceil(dt / (1 / 240)));
-  const h = dt / steps;
-  let x = d.offset,
-    v = d.v,
-    a = 0;
-  for (let i = 0; i < steps; i++) {
-    a = omega * omega * (d.lead - x) - 2 * zeta * omega * v;
-    v += a * h;
-    x += v * h;
-    // The frame and the slide stops: soft bumpers, not walls.
-    if (x < 0) {
-      if (v < -0.05) d.knock = Math.max(d.knock ?? 0, -v);
-      [x, v] = [0, v < 0 ? -v * 0.2 : v];
-    }
-    if (x > max) [x, v] = [max, v > 0 ? -v * 0.2 : v];
-  }
-  d.v = v;
-  d.acc = a;
-  if (!d.motion && Math.abs(x - d.lead) < 2e-4 && Math.abs(v) < 2e-3) {
-    x = d.lead;
-    d.v = d.acc = 0;
-    d.active = false;
-  }
-  // Closing: the front meets the frame (bumper above, or settling at 0).
-  if (d.target === 0 && x === 0 && d.offset > 0 && !d.knock) d.knock = Math.abs(v) + 0.1;
-  if (x !== d.offset) setOffset(d, x);
-  return d.active;
-}
+const stepDrawer = (d, time, dt) => slideDrawer(d, time, dt, config.drawerTravel, (x) => setOffset(d, x));
 const isOpen = (d) => d.target > 0.001;
 function toggleDrawer(d, open = !isOpen(d)) {
   animateDrawer(d, open ? config.drawerTravel * (d.special ? 1 : 0.82) : 0);
@@ -337,7 +293,7 @@ function updatePanel() {
   const open = isOpen(d);
   const projectsKind = d.special?.kind === "projects";
   $("#drawerTitle").textContent = projectsKind
-    ? "Un cajón, seis posibilidades."
+    ? "Proyectos"
     : d.special.name;
   $("#drawerCode").textContent = d.special.code
     ? `CAJÓN ${d.special.code}`
@@ -347,8 +303,8 @@ function updatePanel() {
   $("#drawerLink").hidden = !pagesKind;
   $("#drawerPanel > p").textContent = projectsKind
     ? open
-      ? "Elige una carpeta para consultar su ficha."
-      : "Abre el cajón para descubrir las carpetas del archivo."
+      ? "Elige una carpeta para abrirla."
+      : "Abre el cajón para ver las carpetas."
     : plantKind
       ? open
         ? "La enredadera se escapa. Al final se abre Plantimanía."
@@ -363,7 +319,6 @@ function updatePanel() {
   $("#toggleDrawer").textContent = open ? "Cerrar cajón" : "Abrir cajón";
   $("#toggleDrawer").setAttribute("aria-expanded", String(open));
   $("#projectChoices").hidden = !(projectsKind && open);
-  $(".folder-hint").hidden = !(projectsKind && open);
 }
 function setSelected(d) {
   selected = d;
@@ -375,18 +330,11 @@ function setSelected(d) {
 }
 /** The view into an open drawer: from above, to see and press its folders. */
 function lookInto(d) {
-  const at = d.node.getWorldPosition(new THREE.Vector3());
-  at.z += config.drawerTravel * 0.5 - d.offset;
-  const phone = innerWidth <= 760;
-  const position = at.clone().add(new THREE.Vector3(0, phone ? 0.78 : 0.56, phone ? 0.74 : 0.6));
-  const quaternion = new THREE.Quaternion().setFromRotationMatrix(
-    new THREE.Matrix4().lookAt(position, at, camera.up),
-  );
-  travelTo({ position, quaternion }, 1100);
+  travelTo(viewInto(d, config.drawerTravel, innerWidth <= 760), 1100);
 }
 /** `keys`: it was reached with the keyboard, which goes on to its buttons. */
 function focusDrawer(d, { keys = true } = {}) {
-  if (!ready || projectDialog.open || intro) return;
+  if (!ready || taking || intro) return;
   if (aboutOpen) closeAbout({ restore: false });
   callOff(d);
   if (!selected) returnPose = pose();
@@ -491,7 +439,7 @@ function setSelectedDrawer(open) {
   announce(
     open
       ? projectsKind
-        ? "Cajón abierto. Elige una de las seis carpetas."
+        ? "Cajón abierto. Elige una carpeta."
         : `Cajón «${selected.special.name}» abierto. Su contenido está en preparación.`
       : "Cajón cerrado.",
   );
@@ -627,7 +575,7 @@ function stormPages(d) {
   announce("El archivo entero tiembla y de todos los cajones salen hojas. Después se abre la biblioteca.");
 }
 /** Whether the room is being left: nothing else can be pressed. */
-const leaving = () => ivy?.stage >= 2 || pages?.stage >= 2;
+const leaving = () => Boolean(taking) || ivy?.stage >= 2 || pages?.stage >= 2;
 
 /** PLANTIMANÍA, after the first shoots: the ivy takes the room, then the camera. */
 function invadeRoom() {
@@ -653,7 +601,11 @@ function invadeRoom() {
 }
 const leaveForPlantimania = () => leaveFor(PLANTIMANIA_URL);
 // Coming back with the browser's arrow shows the room, not the paper.
-addEventListener("pageshow", (event) => event.persisted && leaving() && location.reload());
+addEventListener("pageshow", (event) => {
+  if (!event.persisted) return;
+  if (taking && folders?.out) putFolderBack();
+  else if (leaving()) location.reload();
+});
 function leaveFor(url) {
   if (new URLSearchParams(location.search).has("sinsalida")) {
     ivyLeft = true; // tests: stay on the green
@@ -1070,6 +1022,7 @@ function renderFrame(time) {
     folders.group.visible = projectDrawer.offset > 0.01;
     if (folders.group.visible && folders.update(dt, projectDrawer.acc))
       drawerMoving = true;
+    if (taking) followFolder();
   }
   // The hum follows the room's light, once there is a room.
   if (!awaitingEnter) sound.setPower(revealState().power);
@@ -1203,81 +1156,6 @@ function tickProgress(time) {
 /* ------------------------------------------------------------------ */
 /* Scene set-up                                                         */
 /* ------------------------------------------------------------------ */
-/** The lighting is Cycles' own, baked in Blender: no real-time lamps. */
-async function loadLightmaps() {
-  const loader = new THREE.TextureLoader();
-  const entries = await Promise.all(
-    Object.entries(config.lightmaps).map(async ([key, info]) => {
-      const texture = await loader.loadAsync(`assets/models/${info.file}`);
-      texture.flipY = false;
-      texture.channel = 1;
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = Math.min(
-        4,
-        renderer.capabilities.getMaxAnisotropy(),
-      );
-      return [key, { texture, intensity: info.intensity }];
-    }),
-  );
-  return Object.fromEntries(entries);
-}
-/**
- * Gloss and the carpet's velvet sheen come from a Cycles panorama of the
- * room. Its diffuse share is removed in the shader: diffuse light is
- * already in the lightmaps and must not be counted twice.
- */
-const reflectionsOnly = THREE.ShaderChunk.lights_physical_pars_fragment.replace(
-  "reflectedLight.indirectDiffuse += diffuse * cosineWeightedIrradiance;",
-  "",
-);
-function patchReflections(material, extra) {
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <lights_physical_pars_fragment>",
-      reflectionsOnly,
-    );
-    extra?.(shader);
-    applyReveal(shader);
-  };
-  material.customProgramCacheKey = () =>
-    extra ? "efedegam-drawers" : "efedegam-room";
-}
-async function loadEnvironment() {
-  const info = config.environment;
-  if (!info) return null;
-  const texture = await new THREE.TextureLoader().loadAsync(
-    `assets/models/${info.file}`,
-  );
-  texture.mapping = THREE.EquirectangularReflectionMapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const env = pmrem.fromEquirectangular(texture).texture;
-  pmrem.dispose();
-  texture.dispose();
-  return { texture: env, intensity: info.intensity };
-}
-function withLightmap(material, lightmap, cache) {
-  const key = material.uuid;
-  if (!cache.has(key)) {
-    const m = material.clone();
-    m.lightMap = lightmap.texture;
-    m.lightMapIntensity = lightmap.intensity;
-    // Calibration against the Cycles reference render (see room.json).
-    const tune = config.materialTuning?.[material.name];
-    if (tune) {
-      if (m.sheenColor) m.sheenColor.multiplyScalar(tune.sheenColorScale ?? 1);
-      if (m.specularIntensity !== undefined)
-        m.specularIntensity *= tune.specularIntensityScale ?? 1;
-      m.lightMapIntensity *= tune.lightMapScale ?? 1;
-      // Faces the lightmap cannot resolve (8 mm shadow gaps) get a floor.
-      if (tune.emissive) m.emissive.setRGB(...tune.emissive);
-      if (tune.tint) m.color.setRGB(...tune.tint);
-    }
-    patchReflections(m);
-    cache.set(key, m);
-  }
-  return cache.get(key);
-}
 /**
  * The owner's velvet photo (Drive › Recursos, also V20's carpet) replaces the
  * near-black procedural texture of the .blend. It is sized in metres: the
@@ -1333,73 +1211,6 @@ function applyCarpet(maps) {
   }
   m.needsUpdate = true;
 }
-function batchDrawers(lightmap) {
-  const byMaterial = new Map();
-  room.updateMatrixWorld(true);
-  const inverseRoom = room.matrixWorld.clone().invert();
-  drawers.forEach((d) => {
-    d.node.traverse((mesh) => {
-      if (!mesh.isMesh) return;
-      const g = mesh.geometry.clone();
-      g.applyMatrix4(inverseRoom.clone().multiply(mesh.matrixWorld));
-      g.setAttribute(
-        "drawerId",
-        new THREE.Float32BufferAttribute(
-          new Float32Array(g.attributes.position.count).fill(d.index),
-          1,
-        ),
-      );
-      for (const name of Object.keys(g.attributes))
-        if (!["position", "normal", "uv", "uv1", "drawerId"].includes(name))
-          g.deleteAttribute(name);
-      const key = mesh.material.uuid;
-      if (!byMaterial.has(key))
-        byMaterial.set(key, { material: mesh.material, geometries: [] });
-      byMaterial.get(key).geometries.push(g);
-      mesh.visible = false;
-    });
-  });
-  // Two rows: how far out each drawer is, and how far aside (its tremble).
-  offsetData = new Float32Array(drawers.length * 2);
-  offsetTexture = new THREE.DataTexture(
-    offsetData,
-    drawers.length,
-    2,
-    THREE.RedFormat,
-    THREE.FloatType,
-  );
-  offsetTexture.needsUpdate = true;
-  for (const { material, geometries } of byMaterial.values()) {
-    const geometry = mergeGeometries(geometries);
-    geometries.forEach((g) => g.dispose());
-    const m = material.clone();
-    m.lightMap = lightmap.texture;
-    m.lightMapIntensity =
-      lightmap.intensity *
-      (config.materialTuning?.[material.name]?.lightMapScale ?? 1);
-    patchReflections(m, (shader) => {
-      shader.uniforms.drawerOffsets = { value: offsetTexture };
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          "#include <common>",
-          "#include <common>\nattribute float drawerId;\nuniform highp sampler2D drawerOffsets;",
-        )
-        .replace(
-          "#include <begin_vertex>",
-          "#include <begin_vertex>\ntransformed.z += texelFetch(drawerOffsets, ivec2(int(drawerId + 0.5), 0), 0).r;\ntransformed.x += texelFetch(drawerOffsets, ivec2(int(drawerId + 0.5), 1), 0).r;",
-        );
-    });
-    const mesh = new THREE.Mesh(geometry, m);
-    mesh.name = "Archive_Drawers";
-    // Bounds include the pulled-out position, so culling never clips a drawer.
-    geometry.computeBoundingBox();
-    geometry.boundingBox.max.z += config.drawerTravel;
-    geometry.computeBoundingSphere();
-    geometry.boundingSphere.radius += config.drawerTravel;
-    room.add(mesh);
-    mergedDrawers.push(mesh);
-  }
-}
 async function start() {
   viewport.setAttribute("aria-busy", "true");
   try {
@@ -1436,8 +1247,8 @@ async function start() {
           if (event.total)
             setProgress(Math.min(1, event.loaded / event.total) * 0.9);
         }),
-      loadLightmaps(),
-      loadEnvironment(),
+      loadLightmaps(config, renderer),
+      loadEnvironment(config, renderer),
       loadCarpet(),
     ]);
     if (environment) {
@@ -1453,9 +1264,10 @@ async function start() {
       // Meshes may be unnamed after compression; their nodes keep the name.
       const owner = `${object.name} ${object.parent?.name ?? ""}`;
       if (owner.includes("Room_Architecture"))
-        object.material = withLightmap(object.material, lightmaps.room, cache);
+        object.material = withLightmap(config, object.material, lightmaps.room, cache);
       else if (owner.includes("Archive_Structure"))
         object.material = withLightmap(
+          config,
           object.material,
           lightmaps.archive,
           cache,
@@ -1469,36 +1281,11 @@ async function start() {
     });
     createCeilingGlow(scene, ceilingLights);
     applyCarpet(carpet);
-    const specials = new Map(specialDrawers.map((s) => [`CAJON_${s.id}`, s]));
-    room.traverse((object) => {
-      if (!object.name.startsWith("CAJON_")) return;
-      drawers.push({ node: object, id: object.name.slice(6) });
-    });
-    drawers.sort((a, b) => a.id.localeCompare(b.id));
-    if (drawers.length !== config.grid.columns * config.grid.rows)
-      throw new Error("Unexpected drawer count");
-    drawers.forEach((d, index) => {
-      const [c, f] = d.id.split("_").map((part) => Number(part.slice(1)));
-      Object.assign(d, {
-        index,
-        closedX: d.node.position.x,
-        closedZ: d.node.position.z,
-        offset: 0,
-        target: 0,
-        lead: 0,
-        v: 0,
-        acc: 0,
-        active: false,
-        motion: null,
-        special: specials.get(d.node.name) ?? null,
-        ripple: Math.hypot(c - 7, (f - 6.5) * 1.6) / 9,
-        jolt: 0.006 + 0.014 * Math.abs(Math.sin(index * 12.9898) * 0.5 + 0.5),
-      });
-      drawerById.set(d.id, d);
-    });
+    drawers.push(...findDrawers(room, config, specialDrawers));
+    for (const d of drawers) drawerById.set(d.id, d);
     projectDrawer = drawerById.get(config.projectDrawer.slice(6));
     if (!projectDrawer) throw new Error("Project drawer unavailable");
-    batchDrawers(lightmaps.archive);
+    ({ offsetData, offsetTexture, merged: mergedDrawers } = batchDrawers({ room, drawers, config, lightmap: lightmaps.archive }));
     folders = await folderBuild;
     projectDrawer.node.add(folders.group);
     addTags();
@@ -1597,6 +1384,7 @@ async function start() {
       openRoom();
       startIntro();
     } else awaitEnter();
+    if (skip && params.has("carpeta")) returnFromProject(params.get("carpeta"));
     invalidate();
     // The camera wall and the bust are not needed to open the room: they
     // download while the browser is idle, and appear a moment later.
@@ -1756,52 +1544,86 @@ function awaitEnter() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Native dialog keeps project information available without 3D.       */
+/* A project: its folder comes out and its sheet becomes the page.      */
 /* ------------------------------------------------------------------ */
-let currentProject = 0;
 function openProject(index) {
-  currentProject = index;
-  const project = projects[index];
-  $("#projectTitle").textContent = project.title;
-  $("#projectCategory").textContent = project.category;
-  $("#projectDescription").textContent = project.description;
-  $("#projectWord").textContent = project.word;
-  $("#projectArt").style.setProperty("--project-color", project.color);
-  if (!projectDialog.open) {
-    navigation?.setEnabled(false);
-    projectDialog.showModal();
+  if (taking) return;
+  const url = new URL(pageOf(projects[index]), location.href).href;
+  try {
+    sessionStorage.setItem("efedegam:origen", "sala");
+  } catch {} // private windows: it returns to the portfolio
+  const stay = new URLSearchParams(location.search).has("sinsalida");
+  // The browser's own arrow comes back to the open drawer, without entrance.
+  if (!stay) history.replaceState(null, "", `?sinintro&carpeta=${projects[index].slug}`);
+  if (reduced.matches || !folders || !isOpen(projectDrawer)) return leaveFor(url);
+  taking = { url, left: false };
+  hoveredOff();
+  navigation.setEnabled(false);
+  document.body.classList.add("is-taking");
+  prepareToLeave(url, 0);
+  folders.take(index, camera);
+  announce(`Abriendo ${projects[index].title}.`);
+  invalidate();
+}
+function hoveredOff() {
+  folders?.setHovered(-1);
+  canvas.classList.remove("is-over-project");
+}
+/** Back from a project: its sheet closes and the folder goes in. */
+function putFolderBack(index = null) {
+  gone = false;
+  taking = { url: "", left: true };
+  navigation.setEnabled(false);
+  document.body.classList.add("is-taking");
+  history.replaceState(null, "", location.pathname);
+  folders.putBack(index, camera);
+  folderSheet.style.opacity = 1;
+  invalidate();
+}
+/** Each frame, while a folder is out. */
+function followFolder() {
+  const { out } = folders;
+  folderSheet.style.opacity = paperOver(out);
+  if (out === null) {
+    taking = null;
+    navigation.setEnabled(true);
+    document.body.classList.remove("is-taking");
+  } else if (out === 1 && !taking.left) {
+    taking.left = true;
+    leaveFor(taking.url);
   }
 }
+/** `?carpeta=…`: the drawer as it was left, with that folder in hand. */
+function returnFromProject(slug) {
+  const index = projects.findIndex((project) => project.slug === slug);
+  if (index < 0) return;
+  setSelected(projectDrawer);
+  returnPose = initialPose();
+  projectDrawer.target = projectDrawer.lead = config.drawerTravel;
+  setOffset(projectDrawer, config.drawerTravel);
+  updatePanel();
+  const view = viewInto(projectDrawer, config.drawerTravel, innerWidth <= 760);
+  camera.position.copy(view.position);
+  camera.quaternion.copy(view.quaternion);
+  if (reduced.matches) history.replaceState(null, "", location.pathname);
+  else putFolderBack(index);
+}
 projects.forEach((project, index) => {
-  const button = document.createElement("button");
-  button.type = "button";
+  const link = document.createElement("a");
+  link.href = pageOf(project);
   const swatch = document.createElement("span");
   swatch.className = "folder-swatch";
   swatch.setAttribute("aria-hidden", "true");
   swatch.style.setProperty("--folder-color", project.color);
-  button.append(swatch, document.createTextNode(project.title));
-  button.addEventListener("click", () => openProject(index));
-  $("#projectChoices").append(button);
-});
-$("#closeProjectDialog").addEventListener("click", () => projectDialog.close());
-$("#nextProject").addEventListener("click", () =>
-  openProject((currentProject + 1) % projects.length),
-);
-projectDialog.addEventListener("close", () => {
-  navigation?.setEnabled(true);
-  invalidate();
-});
-projectDialog.addEventListener("click", (event) => {
-  if (event.target === projectDialog) {
-    const r = projectDialog.getBoundingClientRect();
-    if (
-      event.clientX < r.left ||
-      event.clientX > r.right ||
-      event.clientY < r.top ||
-      event.clientY > r.bottom
-    )
-      projectDialog.close();
-  }
+  link.append(swatch, document.createTextNode(project.title));
+  link.addEventListener("click", (event) => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openProject(index);
+  });
+  link.addEventListener("focus", () => (folders?.setHovered(index), invalidate()));
+  link.addEventListener("blur", () => (folders?.setHovered(-1), invalidate()));
+  $("#projectChoices").append(link);
 });
 hotspot.addEventListener("click", focusProjects);
 $("#focusProjects").addEventListener("click", () => {
@@ -2126,7 +1948,7 @@ addEventListener("keydown", (event) => {
   } else if (event.key === "Escape" && aboutOpen) {
     event.preventDefault();
     closeAbout();
-  } else if (event.key === "Escape" && !projectDialog.open && (selected || drawers.some((d) => leads(d) && isOpen(d)))) {
+  } else if (event.key === "Escape" && !taking && (selected || drawers.some((d) => leads(d) && isOpen(d)))) {
     event.preventDefault();
     backToExplore();
   }
@@ -2383,6 +2205,8 @@ export function getRoomState() {
     title: { visible: Boolean(mercury?.visible), kept: Boolean(mercury) },
     selected: selected?.id ?? null,
     isOpen: projectDrawer ? isOpen(projectDrawer) : false,
+    taking: Boolean(taking),
+    folderOut: folders?.out ?? null,
     openDrawers: drawers.filter(isOpen).map((d) => d.id),
     drawerCount: drawers.length,
     camera: camera

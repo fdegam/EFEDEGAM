@@ -47,8 +47,8 @@ No hay botón para saltar la entrada (decisión del propietario): Escape, Intro,
 ### Cajones
 
 - **Todos los cajones se abren y se cierran** al pulsarlos. Se deslizan sobre su eje, sin atravesar el mueble.
-- Movimiento de guías de rodamientos (`stepDrawer` en `scripts/space/app.js`): una trayectoria sin tirones (velocidad y aceleración nulas en los extremos) que el cajón sigue con su inercia mediante un muelle amortiguado. Al abrir arranca suave, desliza a menos de 1 m/s y se asienta con unos 2 mm de juego (≈0,9 s). Al cerrar, la amortiguación es crítica, como un cierre suave: llega al marco a ~6 cm/s, sin golpe.
-- Cajón 023: 32 carpetas colgantes de cartón kraft (`scripts/space/folders.js`), según la foto de referencia de Drive › `Referencias`. Están muy juntas e inclinadas unos 17° hacia el fondo, con pestañas escalonadas, etiquetas blancas que asoman y algunos folios. Las seis de proyectos llevan su título y una marca de su color; al pasar el ratón por encima, la carpeta se levanta 2,8 cm. Las carpetas se balancean por inercia cuando el cajón arranca o frena. No sobresalen del cajón para no atravesar el estante superior al cerrarlo.
+- Movimiento de guías de rodamientos (`slideDrawer` en `scripts/space/archive.js`): una trayectoria sin tirones (velocidad y aceleración nulas en los extremos) que el cajón sigue con su inercia mediante un muelle amortiguado. Al abrir arranca suave, desliza a menos de 1 m/s y se asienta con unos 2 mm de juego (≈0,9 s). Al cerrar, la amortiguación es crítica, como un cierre suave: llega al marco a ~6 cm/s, sin golpe.
+- Cajón 023: 32 carpetas colgantes de cartón kraft (`scripts/space/folders.js`), según la foto de referencia de Drive › `Referencias`. Están muy juntas e inclinadas unos 17° hacia el fondo, con pestañas escalonadas, etiquetas blancas que asoman y algunos folios. Las de proyectos (una por cada uno de `scripts/projects.js`) llevan su título y una marca de su color; al pasar el ratón por encima, la carpeta se levanta 2,8 cm. Al pulsarla (`take`), sube, viene hacia la cámara, se abre y su hoja llena la pantalla en 1,55 s: una capa blanca cubre el final y la página del proyecto empieza sobre ese mismo blanco. Al volver (`putBack`) hace el camino contrario. La sala vuelve con `?sinintro&carpeta=<slug>`: cajón abierto, sin entrada. Con movimiento reducido se pasa directamente. Las carpetas se balancean por inercia cuando el cajón arranca o frena. No sobresalen del cajón para no atravesar el estante superior al cerrarlo.
 - Seis cajones tienen nombre. Como en la referencia del propietario, cada uno lleva en el frente una **pegatina de color** con lo que archiva y una **tarjeta en un portaetiquetas metálico** con su número y posición (`scripts/space/labels.js`; colores en `scripts/drawers.js`). Se abren con el cajón. Los accesos HTML para teclado y lectores de pantalla siguen ahí, invisibles hasta recibir el foco. Al pulsarlos, la cámara se acerca y aparece un panel. Su ubicación sigue la composición de V20 y se edita en `scripts/drawers.js`:
 
 | Cajón (columna_fila) | Código | Nombre             | Estado                            |
@@ -128,9 +128,9 @@ Los navegadores no permiten sonar antes de un gesto del visitante. Por eso, al l
 
 ### Navegación
 
-Arrastra para mirar. En el ordenador, WASD o las flechas del teclado para caminar; en el móvil, pellizca para avanzar o retroceder. No hay flechas en pantalla. La rueda o la pinza avanzan y retroceden. Una pulsación en el suelo lleva a ese punto. El desplazamiento se limita a un rectángulo de suelo libre delante de los archivadores. Al pulsar un cajón con nombre, la cámara se acerca y el cajón **vibra** cada pocos segundos: otra pulsación lo abre y otra lo cierra, y entonces la cámara vuelve a donde estaba. No hay tarjetas ni botones de ayuda; los de «Vista inicial», «Ir a proyectos» y los del cajón existen para el teclado y los lectores de pantalla, y solo se ven con el foco. «Vista inicial» vuelve al encuadre de referencia y cierra todos los cajones. Escape cierra la ficha y después devuelve a la exploración.
+Arrastra para mirar. En el ordenador, WASD o las flechas del teclado para caminar; en el móvil, pellizca para avanzar o retroceder. No hay flechas en pantalla. La rueda o la pinza avanzan y retroceden. Una pulsación en el suelo lleva a ese punto. El desplazamiento se limita a un rectángulo de suelo libre delante de los archivadores. Al pulsar un cajón con nombre, la cámara se acerca y el cajón **vibra** cada pocos segundos: otra pulsación lo abre y otra lo cierra, y entonces la cámara vuelve a donde estaba. No hay tarjetas ni botones de ayuda; los de «Vista inicial», «Ir a proyectos» y los del cajón existen para el teclado y los lectores de pantalla, y solo se ven con el foco. «Vista inicial» vuelve al encuadre de referencia y cierra todos los cajones. Escape devuelve a la exploración.
 
-Si WebGL no arranca o se interrumpe, aparecen la imagen estática y las seis fichas nativas en la misma página. Sin JavaScript, las fichas se pueden leer y desplegar.
+Si WebGL no arranca o se interrumpe, aparecen la imagen estática y la lista de proyectos en la misma página. También sin JavaScript.
 
 ## Rendimiento
 
@@ -168,9 +168,10 @@ Three.js 0.180.0 está incluido en `vendor/three/` con licencia MIT, procedencia
 ```sh
 python3 tests/check_site.py
 python3 tests/check_space.py
+python3 tests/check_portfolio.py
 ```
 
-La suite 3D comprueba: encuadre exportado, recursos locales, agrupación de cajones, movimiento y límites, arrastre sin selección accidental, entrada completa (empieza lejos y termina frente al archivo), salto de la entrada, apertura independiente de cajones, los seis cajones con nombre, fichas, tacto, alternativa sin WebGL y cese del renderizado en reposo. Usa WebGL por software: no demuestra el rendimiento en teléfonos ni sustituye una revisión en dispositivos reales.
+La suite 3D comprueba: encuadre exportado, recursos locales, agrupación de cajones, movimiento y límites, arrastre sin selección accidental, entrada completa (empieza lejos y termina frente al archivo), salto de la entrada, apertura independiente de cajones, los seis cajones con nombre, ida y vuelta a un proyecto, tacto, alternativa sin WebGL y cese del renderizado en reposo. Usa WebGL por software: no demuestra el rendimiento en teléfonos ni sustituye una revisión en dispositivos reales.
 
 ## Referencia y privacidad
 

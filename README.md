@@ -1,8 +1,8 @@
 # EFEDEGAM · Archivo personal
 
-La sala 3D **es el portfolio**. Se carga directamente al entrar en la web, desde `index.html`, sin portada ni menú de acceso. Usa el espacio aportado en Blender, su cámara de referencia y **la luz calculada por Cycles**, horneada en texturas.
+La sala 3D es la entrada de la web. Se carga directamente desde `index.html`, sin portada ni menú de acceso. Los proyectos tienen además **un enlace propio para enviar**, `portfolio/`: el mismo cajón 023, ya abierto, con la lista al lado. Usa el espacio aportado en Blender, su cámara de referencia y **la luz calculada por Cycles**, horneada en texturas.
 
-Al entrar, una secuencia cinematográfica recorre la sala: espacio, EFEDEGAM, aceleración y frenazo frente al archivo. Los 156 cajones se abren y se cierran. El cajón «Proyectos 023» contiene seis fichas de ejemplo; otros cinco cajones tienen nombre (El vacío 099, Plantimanía, Película analógica, Teléfono, Acervo). Plantimanía suelta una enredadera dibujada a línea que invade la sala y lleva a la web de Plantimanía; Acervo revienta en hojas arrancadas de un libro, hace temblar todo el archivo y lleva a la biblioteca; los demás tienen su contenido pendiente. Los trabajos y textos siguen siendo provisionales.
+Al entrar, una secuencia cinematográfica recorre la sala: espacio, EFEDEGAM, aceleración y frenazo frente al archivo. Los 156 cajones se abren y se cierran. El cajón «Proyectos 023» contiene una carpeta por proyecto real: al pulsarla sale del cajón, se abre y su hoja blanca se convierte en la página del proyecto; otros cinco cajones tienen nombre (El vacío 099, Plantimanía, Película analógica, Teléfono, Acervo). Plantimanía suelta una enredadera dibujada a línea que invade la sala y lleva a la web de Plantimanía; Acervo revienta en hojas arrancadas de un libro, hace temblar todo el archivo y lleva a la biblioteca; los demás tienen su contenido pendiente.
 
 ## Desarrollo local
 
@@ -20,19 +20,26 @@ Abre la raíz del servidor en el navegador. Los módulos JavaScript requieren HT
 - La tecla «Ctrl» de la esquina superior izquierda (o la tecla Ctrl del teclado, pulsada sola) apaga y enciende las luces.
 - Escape, un clic o un arrastre terminan la secuencia inicial. Con movimiento reducido no se reproduce.
 - Pulsa cualquier cajón para abrirlo o cerrarlo. Los cajones con etiqueta acercan la cámara y muestran un panel.
-- Pulsa un cajón con nombre para acercarte: vibra para indicar que se puede abrir. Púlsalo otra vez para abrirlo y otra para cerrarlo; al cerrarse, la cámara vuelve a donde estabas. En el 023, pulsa una carpeta para ver su ficha.
-- No hay botones ni tarjetas de ayuda a la vista. Con el teclado (Tab) aparecen los de «Vista inicial», «Ir a proyectos», «Volver a explorar» y los del cajón. Escape cierra primero la ficha y después permite volver a explorar.
+- Pulsa un cajón con nombre para acercarte: vibra para indicar que se puede abrir. Púlsalo otra vez para abrirlo y otra para cerrarlo; al cerrarse, la cámara vuelve a donde estabas. En el 023, pulsa una carpeta para ir a su proyecto; «Proyectos» o Escape la devuelven al cajón.
+- No hay botones ni tarjetas de ayuda a la vista. Con el teclado (Tab) aparecen los de «Vista inicial», «Ir a proyectos», «Volver a explorar» y los del cajón. Escape permite volver a explorar.
 
-Si el dispositivo no puede mostrar WebGL, las mismas fichas se pueden consultar en la propia página, sobre la imagen estática de la sala. También están disponibles sin JavaScript. No existe una segunda versión del portfolio detrás de un menú.
+Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista sobre la imagen estática de la sala. La lista, `portfolio/` y las páginas de los proyectos también funcionan sin JavaScript.
 
 ## Estructura
 
 | Archivo                             | Responsabilidad                                             |
 | ----------------------------------- | ----------------------------------------------------------- |
-| `index.html`                        | Entrada única: sala, controles, fichas y alternativa nativa |
+| `index.html`                        | Entrada: sala, controles y lista de proyectos sin 3D        |
+| `portfolio/`                        | Cajón y lista, y una página por proyecto. **Las escribe `tools/build_portfolio.mjs`: no se editan a mano** |
+| `assets/projects/`                  | Dibujos de cada proyecto, en dos tamaños                    |
+| `styles/portfolio.css`              | Aspecto del portfolio y de los proyectos                    |
+| `scripts/portfolio/drawer.js`       | Cajón 3D del portfolio y paso a cada proyecto               |
+| `scripts/portfolio/project.js`      | Página de un proyecto: volver al cajón y ampliar dibujos    |
+| `scripts/space/archive.js`          | Archivo compartido por la sala y el portfolio: luz y cajones |
+| `scripts/space/folders.js`          | Carpetas del cajón 023 y su animación                       |
 | `styles/space.css`                  | Presentación y adaptación a pantallas                       |
-| `styles/noscript.css`               | Acceso a las fichas sin JavaScript                          |
-| `scripts/space/app.js`              | Renderizado, luz horneada, cajones, entrada y fichas        |
+| `styles/noscript.css`               | Acceso a los proyectos sin JavaScript                       |
+| `scripts/space/app.js`              | La sala: renderizado, entrada, navegación y cajones         |
 | `scripts/space/navigation.js`       | Movimiento, gestos y límites de la sala                     |
 | `scripts/space/human-points.js`     | Nube de puntos de la figura, calculada en un _worker_       |
 | `scripts/space/glow.js`             | Halo de los paneles de luz del techo                        |
@@ -43,7 +50,7 @@ Si el dispositivo no puede mostrar WebGL, las mismas fichas se pueden consultar 
 | `scripts/space/pages.js`            | Acervo: hojas de papel en 3D que llevan a la biblioteca     |
 | `scripts/space/tale.js`             | Texto de las hojas: «Caperucita roja» (Perrault, trad. 1883) |
 | `scripts/space/liquid.js`           | Bola de cristal líquido: entrada y esfera de aplicaciones   |
-| `scripts/projects.js`               | Fuente editable de las fichas de ejemplo                    |
+| `scripts/projects.js`               | Lista editable de los proyectos: textos, datos e imágenes   |
 | `scripts/space/stage.js`            | Fondo desenfocado de los primeros planos                    |
 | `scripts/space/painting.js`         | Cuadros como escaneos 3D y postura del Modulor              |
 | `scripts/space/apps-sphere.js`      | Esfera de aplicaciones y bola de cristal líquido            |
@@ -60,15 +67,21 @@ Si el dispositivo no puede mostrar WebGL, las mismas fichas se pueden consultar 
 | `tools/encode_lightmaps.py`         | Limpieza y codificación WebP de las texturas de luz         |
 | `tools/encode_carpet.py`            | Foto de la moqueta como textura repetible                   |
 | `tools/split_carpet_textures.py`    | Saca del GLB las texturas de la moqueta (modelo más ligero) |
-| `tools/update_project_fallback.mjs` | Sincronización del contenido nativo con los proyectos       |
+| `tools/build_portfolio.mjs`         | Escribe `portfolio/`, la lista de `index.html` y el mapa del sitio |
+| `tools/prepare_panels.py`           | Recorta los dibujos de los paneles PDF y los aligera        |
 | `tests/`                            | Comprobaciones de la entrada, acceso sin 3D e interacciones |
 
 `espacio.html` solo redirige a la raíz para mantener los enlaces anteriores. La portada, la sala CSS, los antiguos menús y sus recursos se han retirado; permanecen en el historial de Git.
 
-Después de editar `scripts/projects.js`, actualiza las fichas nativas con Node.js:
+### Añadir un proyecto
+
+1. Solo trabajos terminados que se puedan enseñar en público. Los de un estudio, cliente o concurso necesitan antes su permiso por escrito; hasta entonces no entran en el repositorio, ni ocultos.
+2. Sus dibujos, en `assets/projects/<slug>/`: `nombre.webp` para la página y `nombre-z.webp` para ampliar. Con paneles en PDF, añade los recortes a `tools/prepare_panels.py` y ejecútalo. Imagen para compartir el enlace (1200 × 630) en `assets/social/`.
+3. Su entrada en `scripts/projects.js`. Los textos son los del propietario: no se inventan.
+4. Escribe las páginas:
 
 ```sh
-node tools/update_project_fallback.mjs
+node tools/build_portfolio.mjs
 ```
 
 La biblioteca de inspiración está en [REFERENCIAS.md](REFERENCIAS.md). Las instrucciones de desarrollo y privacidad están en [AGENTS.md](AGENTS.md); las skills de `.agents/skills/` no se cargan en la web.
@@ -80,13 +93,14 @@ Requieren Python, Playwright para Python y Chromium, disponibles en el entorno p
 ```sh
 python3 tests/check_site.py
 python3 tests/check_space.py
+python3 tests/check_portfolio.py
 ```
 
-Cada programa inicia y cierra un servidor local. El primero comprueba la entrada directa a la sala, las fichas sin JavaScript, móvil y la redirección antigua. El segundo verifica cámara, movimiento, límites, selección real del modelo, fichas, tacto y recuperación ante fallos de WebGL. La prueba 3D usa renderizado por software; no demuestra rendimiento en teléfonos físicos.
+Cada programa inicia y cierra un servidor local. El primero comprueba la entrada directa a la sala, los proyectos sin JavaScript, móvil y la redirección antigua. El segundo verifica cámara, movimiento, límites, selección real del modelo, ida y vuelta a un proyecto, tacto y recuperación ante fallos de WebGL. El tercero, el portfolio: lista y carpetas, animación, teclado, móvil, sin 3D, sin JavaScript y con movimiento reducido. La prueba 3D usa renderizado por software; no demuestra rendimiento en teléfonos físicos.
 
 ## Buscadores
 
-En la cabecera de `index.html` están la descripción que suele mostrar Google, la dirección oficial (`canonical`), la ficha del autor (JSON-LD: solo nombre, sin datos de contacto) y las etiquetas para compartir el enlace, con la foto `assets/social/sala.jpg` (1200 × 630). El título es solo «EFEDEGAM», por decisión del propietario. `sitemap.xml` se envía desde Google Search Console; no hay `robots.txt` porque en una subcarpeta los buscadores lo ignoran. Las fichas de ejemplo llevan `data-nosnippet` para que no aparezcan como resumen: quítalo cuando haya proyectos reales. Si cambia la dirección de la web, hay que cambiarla en `index.html`, `espacio.html`, `sitemap.xml` y `tests/check_site.py`.
+En la cabecera de `index.html` están la descripción que suele mostrar Google, la dirección oficial (`canonical`), la ficha del autor (JSON-LD: solo nombre, sin datos de contacto) y las etiquetas para compartir el enlace, con la foto `assets/social/sala.jpg` (1200 × 630). El título es solo «EFEDEGAM», por decisión del propietario. `sitemap.xml` se envía desde Google Search Console; no hay `robots.txt` porque en una subcarpeta los buscadores lo ignoran. `portfolio/` y cada proyecto llevan lo mismo, con su propia foto. Si cambia la dirección de la web, hay que cambiarla en `index.html`, `espacio.html`, `tools/build_portfolio.mjs`, `tests/check_site.py` y `tests/check_portfolio.py`, y volver a escribir las páginas.
 
 ## Modelo, privacidad y publicación
 
