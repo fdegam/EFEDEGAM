@@ -117,7 +117,7 @@ function drawerPage() {
 
 function figure(project, image, first) {
   const src = `../../assets/projects/${project.slug}/${image.file}`;
-  const sizes = { wide: "min(100vw, 1500px)", half: "(max-width: 760px) 100vw, 720px", panel: "(max-width: 760px) 50vw, 360px" }[image.size];
+  const sizes = { wide: "min(100vw, 1500px)", half: "(max-width: 760px) 100vw, 720px", strip: "(max-width: 760px) 50vw, 350px", panel: "(max-width: 760px) 50vw, 360px" }[image.size];
   return `
           <figure class="${image.size}">
             <a href="${src}-z.webp" class="look" aria-label="Ampliar: ${escape(image.caption)}">
@@ -125,6 +125,28 @@ function figure(project, image, first) {
             </a>
             <figcaption>${escape(image.caption)}</figcaption>
           </figure>`;
+}
+
+/** Tall narrow drawings that follow each other stand in one row. */
+function figures(project, images) {
+  let html = "";
+  for (let i = 0; i < images.length; i++) {
+    let end = i;
+    while (images[end]?.size === "strip") end++;
+    if (end - i > 1) {
+      html += `
+          <div class="strips">${images.slice(i, end).map((image) => figure(project, image)).join("")}
+          </div>`;
+      i = end - 1;
+    } else html += figure(project, images[i]);
+  }
+  return html;
+}
+/** A single small drawing stands beside its heading; with text, the first one. */
+function layout({ heading, text, images }) {
+  if (!heading || images[0].size === "wide" || images[0].size === "panel") return "";
+  const alone = images.length === 1 || (images[1].size === "strip" && images[0].size === "half");
+  return alone && (text || images.length === 1) ? ' class="aside"' : "";
 }
 
 function projectPage(project, i) {
@@ -139,18 +161,18 @@ function projectPage(project, i) {
   const body = sections
     .map(
       ({ heading, text, images }) => `
-        <section${heading && !text && images.length === 1 && images[0].size === "half" ? ' class="aside"' : ""}>${heading ? `
+        <section${layout({ heading, text, images })}>${heading ? `
           <div class="words">
             <h2>${escape(heading)}</h2>${text ? `
             <p>${escape(text)}</p>` : ""}
-          </div>` : ""}${images.map((image) => figure(project, image)).join("")}
+          </div>` : ""}${figures(project, images)}
         </section>`,
     )
     .join("");
   return `${head({
     up: "../../",
     title: `${project.title} · ${NAME}`,
-    description: project.summary,
+    description: project.description ?? project.summary,
     path: pageOf(project),
     image: project.social,
     imageAlt: hero.alt,

@@ -256,13 +256,25 @@ article section {
 /* A single small drawing stands beside its heading. */
 .aside .words {
   grid-column: 1;
-  align-items: start;
+  grid-template-columns: 1fr;
+  gap: 26px;
+  align-content: start;
 }
 figure.wide {
   grid-column: 1 / -1;
 }
 figure.panel {
   max-width: 420px;
+}
+/* Tall narrow drawings: up to four in a row. */
+figure.strip {
+  max-width: 350px;
+}
+.strips {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: inherit;
 }
 .look {
   display: block;
@@ -381,9 +393,16 @@ figcaption {
     grid-row: auto;
     font-size: clamp(50px, 17vw, 90px);
   }
+  .words,
+  .aside .words {
+    gap: 0;
+  }
   .words p {
     margin-top: 14px;
     font-size: 16px;
+  }
+  .strips {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (prefers-reduced-motion: reduce) {

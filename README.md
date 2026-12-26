@@ -68,7 +68,7 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 | `tools/encode_carpet.py`            | Foto de la moqueta como textura repetible                   |
 | `tools/split_carpet_textures.py`    | Saca del GLB las texturas de la moqueta (modelo más ligero) |
 | `tools/build_portfolio.mjs`         | Escribe `portfolio/`, la lista de `index.html` y el mapa del sitio |
-| `tools/prepare_panels.py`           | Recorta los dibujos de los paneles PDF y los aligera        |
+| `tools/prepare_panels.py`           | Recorta los dibujos de las láminas (PDF o PNG) y los aligera |
 | `tests/`                            | Comprobaciones de la entrada, acceso sin 3D e interacciones |
 
 `espacio.html` solo redirige a la raíz para mantener los enlaces anteriores. La portada, la sala CSS, los antiguos menús y sus recursos se han retirado; permanecen en el historial de Git.
@@ -76,7 +76,7 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 ### Añadir un proyecto
 
 1. Solo trabajos terminados que se puedan enseñar en público. Los de un estudio, cliente o concurso necesitan antes su permiso por escrito; hasta entonces no entran en el repositorio, ni ocultos.
-2. Sus dibujos, en `assets/projects/<slug>/`: `nombre.webp` para la página y `nombre-z.webp` para ampliar. Con paneles en PDF, añade los recortes a `tools/prepare_panels.py` y ejecútalo. Imagen para compartir el enlace (1200 × 630) en `assets/social/`.
+2. Sus dibujos, en `assets/projects/<slug>/`: `nombre.webp` para la página y `nombre-z.webp` para ampliar. Con láminas en PDF o PNG, añade los recortes a `tools/prepare_panels.py` y ejecútalo. Imagen para compartir el enlace (1200 × 630) en `assets/social/`.
 3. Su entrada en `scripts/projects.js`. Los textos son los del propietario: no se inventan.
 4. Escribe las páginas:
 
