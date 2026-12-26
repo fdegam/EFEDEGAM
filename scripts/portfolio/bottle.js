@@ -27,6 +27,9 @@ const BOTTOM = (MID - 2008) / PX;
 const MEAD = (MID - 442) / PX; // where the mead reaches in the neck
 const LABEL = { y: (MID - 1426) / PX, height: 762 / PX, angle: 322 / PX };
 const FRONT = 0.05; // seen from slightly above
+// On the label, in parts of it from its top left: the two cups, and the sky in the nearer one.
+const CUPS = { left: 0.12, right: 0.91, top: 0.45, bottom: 0.87 };
+const SKY = { angle: (0.61 - 0.5) * LABEL.angle, y: LABEL.y + (0.5 - 0.52) * LABEL.height, height: LABEL.height * 0.09 };
 
 /** What surrounds the bottle: a bright wall behind, a tall window, and black. */
 const STUDIO = /* glsl */ `
@@ -346,9 +349,12 @@ export async function raise(figure) {
   scene.add(shadow, bottle, ring.group);
   const camera = new THREE.PerspectiveCamera(20, 1, 0.5, 60);
 
-  const state = { yaw: reduced.matches ? 0 : -1.25, pitch: FRONT, roll: 0, near: 0, focus: 0, slosh: [0, 0], swirl: 0, stir: 0 };
+  const state = { yaw: reduced.matches ? 0 : -1.25, pitch: FRONT, roll: 0, near: 0, focus: 0, dive: 0, slosh: [0, 0], swirl: 0, stir: 0 };
   const speed = { yaw: 0, pitch: 0, roll: 0, slosh: [0, 0] };
   const goal = { yaw: 0, near: 0, focus: LABEL.y };
+  let walk = null, // where the walk is kept, if there is one
+    away = false, // walking: here nothing moves
+    diving = 0; // into the cup (1), out of it (-1)
   let held = null,
     settling = true, // turning by itself towards goal.yaw
     visible = false,
@@ -384,7 +390,7 @@ export async function raise(figure) {
     return upright ? { whole: 8.5 + 4.1 * lift, middle: -2.25 * lift } : { whole: 8.5, middle: 0 };
   }
   function invalidate() {
-    if (!frame && visible && !document.hidden && !document.querySelector("dialog[open]")) frame = requestAnimationFrame(draw);
+    if (!frame && visible && !away && !document.hidden && !document.querySelector("dialog[open]")) frame = requestAnimationFrame(draw);
   }
   /** Moves everything on by dt; true while something still moves. */
   function advance(dt) {
@@ -418,7 +424,9 @@ export async function raise(figure) {
     const ease = 1 - Math.exp(-6 * dt);
     state.near += (goal.near - state.near) * ease;
     state.focus += (goal.focus * goal.near - state.focus) * ease;
+    state.dive = THREE.MathUtils.clamp(state.dive + (diving * dt) / 1.25, 0, 1);
     return (
+      (state.dive > 0 && state.dive < 1) ||
       Math.abs(goal.near - state.near) + Math.abs(goal.focus * goal.near - state.focus) > 0.002 ||
       Math.abs(speed.yaw) + Math.abs(speed.pitch) + Math.abs(speed.roll) > 0.004 ||
       Math.abs(speed.slosh[0]) + Math.abs(speed.slosh[1]) + Math.abs(state.slosh[0]) + Math.abs(state.slosh[1]) > 0.004 ||
@@ -431,7 +439,10 @@ export async function raise(figure) {
     const { whole: least, middle } = view();
     const whole = Math.max(least, across / camera.aspect),
       close = Math.max(1.62 / camera.aspect, 2.3);
-    const height = whole * (close / whole) ** state.near;
+    const into = state.dive * state.dive * (3 - 2 * state.dive);
+    const near = whole * (close / whole) ** state.near;
+    // Into the cup: until its sky is all there is.
+    const height = near * (Math.min(SKY.height, (SKY.height * 1.7) / camera.aspect) / near) ** into;
     const y = state.focus + middle * (1 - state.near);
     camera.position.set(0, y, height / 2 / tan + state.near);
     camera.updateProjectionMatrix();
@@ -474,6 +485,8 @@ export async function raise(figure) {
   }
   const nearest = (yaw) => Math.round(yaw / (Math.PI * 2)) * Math.PI * 2;
   function approach(on, y = LABEL.y) {
+    if (diving > 0) return;
+    if (on && walk) import("./walk.js").then(({ prepare }) => prepare(walk)).catch(() => {});
     goal.near = on ? 1 : 0;
     canvas.classList.toggle("is-near", on);
     if (on) {
@@ -488,14 +501,44 @@ export async function raise(figure) {
     invalidate();
   }
 
+  /** Through the cup on the label, into the monastery; and back out of it. */
+  async function enter() {
+    if (diving > 0) return;
+    diving = 1;
+    Object.assign(goal, { near: 1, yaw: nearest(state.yaw) - SKY.angle, focus: SKY.y });
+    settling = true;
+    invalidate();
+    try {
+      const [{ prepare, enter: walkIn }] = await Promise.all([import("./walk.js"), new Promise((done) => setTimeout(done, 1050))]);
+      await prepare(walk);
+      const left = walkIn(walk);
+      setTimeout(() => (away = diving > 0), 700);
+      await left;
+    } catch {
+      walk = null; // it could not be: the cup stays shut
+      figure.querySelector(".stage-walk").hidden = true;
+    }
+    away = false;
+    diving = -1;
+    last = 0;
+    goal.yaw = nearest(state.yaw);
+    goal.focus = LABEL.y;
+    canvas.focus({ preventScroll: true });
+    invalidate();
+  }
+
   const ray = new THREE.Raycaster(),
     spot = new THREE.Vector2();
   /** What is under the pointer: the bottle, one of the panels or nothing. */
   function under(event) {
     const box = canvas.getBoundingClientRect();
     spot.set(((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2);
-    if (goal.near) return { bottle: true };
     ray.setFromCamera(spot, camera);
+    if (goal.near) {
+      const at = walk && !reduced.matches && ray.intersectObject(paper, false)[0]?.uv;
+      const cup = at && at.x > CUPS.left && at.x < CUPS.right && 1 - at.y > CUPS.top && 1 - at.y < CUPS.bottom;
+      return { bottle: true, cup };
+    }
     const [touched] = ray.intersectObjects(grip.children, false);
     if (touched) return { bottle: true, neck: bottle.worldToLocal(touched.point).y > 1.2 };
     const shown = ring.panels.filter((p) => p.mesh.visible).map((p) => p.mesh);
@@ -504,7 +547,7 @@ export async function raise(figure) {
   }
 
   canvas.addEventListener("pointerdown", (event) => {
-    if (event.button || held) return;
+    if (event.button || held || diving > 0) return;
     canvas.setPointerCapture(event.pointerId);
     held = { id: event.pointerId, x: event.clientX, y: event.clientY, t: event.timeStamp, far: 0, ...under(event) };
     // The neck tilts it; the body turns it; anywhere else, the panels go round.
@@ -519,7 +562,8 @@ export async function raise(figure) {
   });
   canvas.addEventListener("pointermove", (event) => {
     if (!held && event.pointerType === "mouse") {
-      const { panel } = under(event);
+      const { panel, cup } = under(event);
+      canvas.classList.toggle("on-cup", !!cup);
       canvas.classList.toggle("on-panel", !!panel);
       ring.move.pause = !!panel;
       return;
@@ -560,7 +604,7 @@ export async function raise(figure) {
   });
   function release(event, cancelled) {
     if (event.pointerId !== held?.id) return;
-    const { far, t, bottle: ours, panel } = held;
+    const { far, t, bottle: ours, panel, cup } = held;
     held = null;
     canvas.classList.remove("is-held");
     if (!ours) {
@@ -571,6 +615,7 @@ export async function raise(figure) {
     }
     if (event.timeStamp - t > 90) Object.assign(speed, { yaw: 0, pitch: 0, roll: 0 }); // stopped before letting go
     if (cancelled) return invalidate();
+    if (far < 6 && cup) return enter();
     if (far < 6) {
       const r = canvas.getBoundingClientRect();
       const up = 0.5 - (event.clientY - r.top) / r.height;
@@ -587,7 +632,7 @@ export async function raise(figure) {
       goal.yaw = (settling ? goal.yaw : state.yaw) + turn;
       settling = true;
     } else if (move && goal.near) goal.focus = THREE.MathUtils.clamp(goal.focus + move, BOTTOM + 0.5, TOP - 0.3);
-    else if (event.key === "Enter" || event.key === " ") approach(!goal.near);
+    else if (event.key === "Enter" || event.key === " ") goal.near && walk && !reduced.matches ? enter() : approach(!goal.near);
     else if (event.key === "Escape" && goal.near) approach(false);
     else return;
     event.preventDefault();
@@ -633,6 +678,17 @@ export async function raise(figure) {
   resize();
   place();
   figure.classList.add("is-raised");
+  // The cup only opens, and is only spoken of, if the walk is there.
+  if (figure.dataset.walk && !reduced.matches)
+    fetch(`${figure.dataset.walk}paseo.json`, { method: "HEAD" }).then(
+      ({ ok }) => {
+        if (!ok) return;
+        walk = figure.dataset.walk;
+        figure.querySelector(".stage-walk").hidden = false;
+        canvas.setAttribute("aria-label", `${canvas.getAttribute("aria-label")} De cerca, Intro para entrar en el monasterio y Escape para alejarse.`);
+      },
+      () => {},
+    );
   let waiting = 0;
   new IntersectionObserver(
     ([entry]) => {
@@ -650,6 +706,6 @@ export async function raise(figure) {
   ).observe(canvas);
   if (new URLSearchParams(location.search).has("debug")) {
     const show = (values) => (Object.assign(state, values), (goal.near = state.near), (goal.focus = state.focus || LABEL.y), place());
-    window.__bottle = { state, goal, speed, show, step, advance, place, approach, canvas, ring, camera, mead: mead.value };
+    window.__bottle = { enter, under, state, goal, speed, show, step, advance, place, approach, canvas, ring, camera, mead: mead.value };
   }
 }

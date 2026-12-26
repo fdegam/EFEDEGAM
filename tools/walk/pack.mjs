@@ -1,0 +1,31 @@
+/* Packs the walk of a project into five parts and a shadow, small enough for a phone.
+ * node tools/walk/see.cjs MODEL 0:0:999:.45 … sun:0 sun:1 sun:2   what is seen from the path, triangle by triangle
+ * node --max-old-space-size=8000 tools/walk/pack.mjs MODEL OUT   needs the npm package meshoptimizer
+ * MODEL is a folder outside the repository: m.json, m.bin, route.json, script.json, barr.json and vis/. */
+import fs from 'fs';import {MeshoptEncoder as E,MeshoptSimplifier as Z} from 'meshoptimizer';await E.ready;await Z.ready;
+const S=process.argv[2]+'/',O=process.argv[3]+'/';const m=JSON.parse(fs.readFileSync(S+'m.json')),b=fs.readFileSync(S+'m.bin'),buf=b.buffer.slice(b.byteOffset,b.byteOffset+b.length);
+const vis=l=>fs.readFileSync(S+'vis/'+fs.readdirSync(S+'vis').find(f=>f.startsWith(l+'_0_999')));
+const sun=[0,1,2].map(q=>fs.readFileSync(S+`vis/sun_${q}.u8`));
+const oct=(x,y,z)=>{const s=Math.abs(x)+Math.abs(y)+Math.abs(z)||1;let a=x/s,c=y/s;if(z<0){const t=(1-Math.abs(c))*(a<0?-1:1);c=(1-Math.abs(a))*(c<0?-1:1);a=t}return[Math.round(a*127),Math.round(c*127)]};
+const route=JSON.parse(fs.readFileSync(S+'route.json')),script=JSON.parse(fs.readFileSync(S+'script.json')),barr=JSON.parse(fs.readFileSync(S+'barr.json'));
+const index={sun:m.sun,legs:[]};
+const chunkFile=(name,meshes)=>{let off=0;const out=[],list=[];for(const q of meshes){const e={...q.head};for(const[k,d,n,st]of q.streams){const enc=k=='i'?E.encodeIndexBuffer(new Uint8Array(d.buffer),n,4):E.encodeVertexBufferLevel(new Uint8Array(d.buffer),n,st,3,0);e[k]=[off,enc.length];out.push(enc);off+=enc.length}list.push(e)}fs.writeFileSync(O+name,Buffer.concat(out));return[list,off]};
+const mesh=(p,tris,light)=>{const I=new Uint32Array(buf,p.i,p.t),V=new Float32Array(buf,p.p,p.n*3),N=new Int8Array(buf,p.N,p.n*4),A=new Uint8Array(buf,p.a,p.n*4),B=new Uint8Array(buf,p.b,p.n*4);
+ let idx=new Uint32Array(tris.length*3);tris.forEach((t,k)=>{for(let j=0;j<3;j++)idx[k*3+j]=I[t*3+j]});
+ // weld equal vertices
+ const map=new Map(),src=[];idx=idx.map(v=>{const key=light?`${V[v*3].toFixed(3)},${V[v*3+1].toFixed(3)},${V[v*3+2].toFixed(3)},${N[v*4]>>3},${N[v*4+1]>>3},${N[v*4+2]>>3},${A[v*4]>>3},${B[v*4]>>3}`:`${V[v*3].toFixed(3)},${V[v*3+1].toFixed(3)},${V[v*3+2].toFixed(3)}`;let r=map.get(key);if(r===undefined){r=src.length;map.set(key,r);src.push(v)}return r});
+ const good=[];for(let i=0;i<idx.length;i+=3)if(idx[i]!=idx[i+1]&&idx[i+1]!=idx[i+2]&&idx[i]!=idx[i+2])good.push(idx[i],idx[i+1],idx[i+2]);idx=new Uint32Array(good);
+ if(!light){const P=new Float32Array(src.length*3);src.forEach((v,k)=>P.set(V.subarray(v*3,v*3+3),k*3));idx=Z.simplify(idx,P,3,0,.03,['ErrorAbsolute'])[0]}
+ const[rm,nv]=E.reorderMesh(idx,true,true);const ord=new Uint32Array(nv);src.forEach((v,k)=>{if(rm[k]!=0xffffffff)ord[rm[k]]=v});
+ const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(const v of ord)for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],V[v*3+j]);hi[j]=Math.max(hi[j],V[v*3+j])}const sc=Math.max(...hi.map((h,j)=>h-lo[j]))/65535||1;
+ const P=new Uint16Array(nv*4),L=new Uint8Array(nv*8);ord.forEach((v,k)=>{for(let j=0;j<3;j++)P[k*4+j]=Math.round((V[v*3+j]-lo[j])/sc);const o=oct(N[v*4],N[v*4+1],N[v*4+2]);new Int8Array(P.buffer,k*8+6,2).set(o);for(let j=0;j<3;j++){L[k*8+j]=A[v*4+j];L[k*8+4+j]=B[v*4+j]}});
+ return{head:{m:p.m,n:nv,t:idx.length,lo:lo.map(v=>+v.toFixed(4)),sc},streams:[['i',idx,idx.length,4],['p',P,nv,8],...(light?[['l',L,nv,8]]:[])]}};
+const base=[];let T=0;for(const p of m.parts){base.push(T);T+=p.t/3}
+for(let l=0;l<5;l++){const s=vis(l),ms=[];m.parts.forEach((p,k)=>{if(p.m=='barrel')return;const I=new Uint32Array(buf,p.i,p.t),V=new Float32Array(buf,p.p,p.n*3),n=p.t/3,used=new Set(),keep=[],K=v=>`${V[v*3].toFixed(3)},${V[v*3+1].toFixed(3)},${V[v*3+2].toFixed(3)}`;
+  if(p.m!='glass')for(let t=0;t<n;t++)if(s[base[k]+t])for(let j=0;j<3;j++)used.add(K(I[t*3+j]));
+  for(let t=0;t<n;t++)if(p.m=='glass'||s[base[k]+t]||(used.has(K(I[t*3]))&&used.has(K(I[t*3+1]))&&used.has(K(I[t*3+2]))))keep.push(t);if(keep.length)ms.push(mesh(p,keep,true))});
+ const[list,size]=chunkFile(`${l+1}.bin`,ms);const R=route[l].path;
+ const near=barr.filter(q=>{const c=q[2].map((v,j)=>(v+q[3][j])/2);return R.some(r=>Math.hypot(r[0]-c[0],r[1]-c[1],(r[2]-c[2])*2)<38)}).map(q=>{const e=q[3].map((v,j)=>v-q[2][j]);const ax=e[0]>.86&&e[0]>e[1]&&e[0]>e[2]?0:e[1]>.86&&e[1]>=e[0]&&e[1]>e[2]?1:2;return[...q[2].map((v,j)=>+((v+q[3][j])/2).toFixed(3)),ax]});
+ index.legs.push({path:R.map(r=>r.map(v=>+v.toFixed(3))),...script.legs[l],barrels:near,meshes:list,size});console.log('parte',l+1,(size/1e6).toFixed(2),'MB',list.reduce((a,q)=>a+q.t/3,0)|0,'tri',near.length,'barricas')}
+{const ms=[];m.parts.forEach((p,k)=>{if(['barrel','glass','terrain','road'].includes(p.m))return;const keep=[];for(let t=0;t<p.t/3;t++)if(sun.some(q=>q[base[k]+t]))keep.push(t);if(keep.length)ms.push(mesh(p,keep,false))});const[list,size]=chunkFile('sombra.bin',ms);index.shade={meshes:list,size};console.log('sombra',(size/1e6).toFixed(2),'MB',list.reduce((a,q)=>a+q.t/3,0)|0,'tri')}
+fs.writeFileSync(O+'paseo.json',JSON.stringify(index));console.log('indice',(fs.statSync(O+'paseo.json').size/1e3)|0,'kB')

@@ -135,7 +135,7 @@ function stage(project) {
   const { bottle, panels } = project;
   const at = `../../assets/projects/${project.slug}/`;
   return `
-        <section class="stage" data-bottle="${at}${bottle.label}.webp" aria-label="Botella y paneles">
+        <section class="stage" data-bottle="${at}${bottle.label}.webp"${bottle.walk ? ` data-walk="${at}${bottle.walk}"` : ""} aria-label="Botella y paneles">
           <div class="stage-box">
             <img src="${at}${bottle.file}.webp" width="${bottle.width}" height="${bottle.height}" alt="${escape(bottle.alt)}" fetchpriority="high" />
           </div>
@@ -148,7 +148,7 @@ function stage(project) {
             )
             .join("")}
           </ul>
-          <p class="stage-hint">${escape(bottle.hint)}</p>
+          <p class="stage-hint">${escape(bottle.hint)}${bottle.walk ? `<span class="stage-walk" hidden> ${escape(bottle.walkHint)}</span>` : ""}</p>
         </section>`;
 }
 

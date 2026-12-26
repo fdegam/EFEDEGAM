@@ -227,6 +227,46 @@ class PortfolioChecks(unittest.TestCase):
         self.page.locator('.panels a').first.click()
         expect(self.page.locator('.viewer')).to_be_visible()
 
+    @unittest.skipUnless((ROOT / 'assets/projects/de-piedra-y-miel/paseo/paseo.json').is_file(), 'The model is kept out of the repository')
+    def test_cup_opens_the_walk_and_lets_out(self):
+        self.new_context(viewport={'width': 640, 'height': 480}, reduced_motion='no-preference')
+        self.page.goto(f'{self.url}/portfolio/de-piedra-y-miel/?debug', wait_until='domcontentloaded')
+        self.page.wait_for_function('window.__bottle', timeout=60000)
+        expect(self.page.locator('.stage-walk')).to_be_visible()
+        # From afar the cup does not open: pressing the bottle brings it near.
+        self.page.evaluate('() => { __bottle.approach(true); for (let i = 0; i < 80; i++) __bottle.step(.05); }')
+        cup = self.page.evaluate("""() => { const box = __bottle.canvas.getBoundingClientRect();
+            for (let y = 20; y < 460; y += 10) for (let x = 20; x < 620; x += 10) {
+              const at = { clientX: x, clientY: y };
+              if (y > box.top && y < box.bottom && __bottle.under(at).cup) return [x, y]; } }""")
+        self.page.mouse.click(*cup)
+        expect(self.page.get_by_role('dialog', name='Paseo por el monasterio')).to_be_visible(timeout=60000)
+        self.page.wait_for_function('__walk.parts[0].group', timeout=90000)
+        expect(self.page.locator('main')).to_have_js_property('inert', True)
+        # The hands of whoever walks, and the clock by hand: the frames here are slow.
+        walk = lambda key, seconds: self.page.evaluate("""([key, seconds]) => { const w = __walk, send = (type) => dispatchEvent(new KeyboardEvent(type, { key, cancelable: true }));
+            send('keydown'); for (let t = 0; t < seconds; t += 1 / 60) w.advance(1 / 60); send('keyup'); return w.me.d; }""", [key, seconds])
+        there = walk('ArrowUp', 4)
+        self.assertGreater(there, 5)
+        self.assertLess(walk('ArrowDown', 2), there - 2)
+        self.page.keyboard.press('Escape')
+        expect(self.page.locator('.walk')).to_have_count(0, timeout=60000)
+        self.page.wait_for_function('__bottle.state.dive === 0', timeout=60000)
+        self.assertTrue(self.page.evaluate('document.activeElement === __bottle.canvas && !document.querySelector("[inert]")'))
+        expect(self.page).to_have_url(f'{self.url}/portfolio/de-piedra-y-miel/?debug')
+
+    def test_cup_stays_shut_with_reduced_motion(self):
+        self.new_context(viewport={'width': 640, 'height': 480}, reduced_motion='reduce')
+        self.page.goto(f'{self.url}/portfolio/de-piedra-y-miel/?debug', wait_until='domcontentloaded')
+        self.page.wait_for_function('window.__bottle', timeout=60000)
+        canvas = self.page.locator('.bottle')
+        canvas.press('Enter')
+        self.page.wait_for_function('__bottle.state.near === 1')
+        canvas.press('Enter')
+        self.page.wait_for_function('__bottle.state.near === 0')
+        expect(self.page.locator('.stage-walk')).to_be_hidden()
+        expect(self.page.locator('.walk')).to_have_count(0)
+
     def test_phone_fits(self):
         self.new_context(viewport={'width': 390, 'height': 760}, has_touch=True, is_mobile=True, reduced_motion='reduce')
         for path in ['', *[s + '/' for s in SLUGS]]:
