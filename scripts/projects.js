@@ -15,7 +15,8 @@
  * `images`  in assets/projects/<slug>/: `file`.webp for the page and
  *           `file`-z.webp to read it up close. `size`: "wide", "half",
  *           "strip" (tall and narrow, in a row) or "panel" (small, whole
- *           sheets). `heading` starts a section.
+ *           sheets). `heading` starts a section. `model` is the label of a
+ *           bottle to turn by hand; `file` is then its picture.
  */
 export const projects = [
   {
@@ -34,6 +35,90 @@ export const projects = [
       ["Escuela", "Universidad de Alcalá, curso 2025-2026"],
       ["Lugar", "Monasterio de Monsalud, Córcoles (Sacedón, Guadalajara)"],
       ["Autoría", "Carlos Fernández Gámez"],
+    ],
+    // What opens the page: the bottle and, a second later, the panels around it.
+    bottle: {
+      file: "botella-3d",
+      label: "etiqueta-3d",
+      width: 1100,
+      height: 1557,
+      hint: "Arrastra la botella para girarla, o cógela del cuello para inclinarla. Púlsala para acercarte. Pulsa un panel para verlo entero.",
+      alt: "Botella de hidromiel con la etiqueta naranja de «de Piedra y miel».",
+    },
+    // `alive`: what moves in each panel, as [how, x, y, half width, half height], in parts of the sheet.
+    panels: [
+      {
+        file: "panel-03",
+        width: 900,
+        height: 1275,
+        caption: "Panel 3",
+        alt: "Panel 3, planta de situación: el monasterio, el río y los pueblos, con las plantas del lugar y una vista del conjunto entre árboles.",
+        alive: [
+          ["flap", 0.909, 0.868, 0.05, 0.036],
+          ["drip", 0.911, 0.912, 0.022, 0.018],
+          ["sway", 0.058, 0.742, 0.036, 0.03],
+          ["sway", 0.318, 0.744, 0.036, 0.032],
+          ["sway", 0.596, 0.722, 0.034, 0.034],
+          ["sway", 0.645, 0.755, 0.052, 0.022],
+          ["sway", 0.91, 0.768, 0.06, 0.012],
+          ["sway", 0.48, 0.962, 0.34, 0.026],
+          ["sway", 0.1, 0.665, 0.05, 0.035],
+          ["sway", 0.385, 0.71, 0.03, 0.03],
+        ],
+      },
+      {
+        file: "panel-08",
+        width: 900,
+        height: 1275,
+        caption: "Panel 8",
+        alt: "Panel 8: planta primera y planta segunda a escala 1:200; abajo, el volumen nuevo al anochecer con una persona, plantas y un dron dibujados en línea.",
+        alive: [
+          ["float", 0.899, 0.853, 0.066, 0.042],
+          ["flap", 0.066, 0.694, 0.036, 0.03],
+          ["flap", 0.909, 0.051, 0.05, 0.034],
+          ["drip", 0.918, 0.106, 0.022, 0.018],
+          ["blink", 0.0783, 0.8285, 0.011, 0.008],
+          ["sway", 0.072, 0.945, 0.054, 0.04],
+          ["sway", 0.59, 0.94, 0.375, 0.052],
+        ],
+      },
+      {
+        file: "panel-12",
+        width: 900,
+        height: 1274,
+        caption: "Panel 12",
+        alt: "Panel 12: secciones constructivas del claustro, de la bodega y del apiario, con detalles de los muros y una leyenda.",
+        alive: [
+          ["flap", 0.909, 0.862, 0.05, 0.036],
+          ["drip", 0.923, 0.918, 0.016, 0.02],
+          ["sway", 0.063, 0.32, 0.036, 0.05],
+          ["sway", 0.16, 0.32, 0.04, 0.052],
+          ["sway", 0.38, 0.325, 0.05, 0.042],
+          ["sway", 0.5, 0.315, 0.036, 0.05],
+          ["sway", 0.594, 0.86, 0.032, 0.036],
+          ["sway", 0.742, 0.845, 0.05, 0.05],
+        ],
+      },
+      {
+        file: "panel-13",
+        width: 900,
+        height: 1274,
+        caption: "Panel 13",
+        alt: "Panel 13: sección longitudinal del conjunto, con pájaros en el cielo y una abeja al pie.",
+        alive: [
+          ["fly", 0.273, 0.427, 0.026, 0.018],
+          ["fly", 0.663, 0.4345, 0.026, 0.018],
+          ["fly", 0.802, 0.4545, 0.022, 0.016],
+          ["fly", 0.0205, 0.468, 0.019, 0.013],
+          ["fly", 0.0405, 0.4775, 0.018, 0.012],
+          ["fly", 0.03, 0.493, 0.018, 0.014],
+          ["fly", 0.088, 0.439, 0.022, 0.012],
+          ["fly", 0.123, 0.446, 0.02, 0.013],
+          ["flap", 0.501, 0.966, 0.05, 0.036],
+          ["sway", 0.052, 0.508, 0.036, 0.018],
+          ["sway", 0.895, 0.485, 0.055, 0.024],
+        ],
+      },
     ],
     images: [
       {

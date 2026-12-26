@@ -276,6 +276,114 @@ figure.strip {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: inherit;
 }
+/* The bottle, to turn by hand, and the panels around it. */
+article .stage {
+  position: relative;
+  display: block;
+  width: 100vw;
+  margin: 0 0 0 calc(50% - 50vw);
+  padding: 0;
+}
+.stage-box {
+  position: relative;
+  height: calc(100svh - 150px);
+  min-height: 440px;
+}
+.stage-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.bottle {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.bottle:focus-visible {
+  outline-offset: -4px;
+}
+.bottle.on-panel {
+  cursor: zoom-in;
+}
+.bottle.is-near {
+  cursor: grab;
+  touch-action: none;
+}
+.bottle.is-held {
+  cursor: grabbing;
+}
+.is-raised .stage-box img {
+  visibility: hidden;
+}
+.stage-hint {
+  padding: 10px var(--edge) 0;
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--soft);
+}
+.stage:not(.is-raised) .stage-hint {
+  visibility: hidden;
+}
+/* In the scene the list is only for the keyboard and screen readers. */
+.panels {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: 20px;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  list-style: none;
+}
+.panels li {
+  flex: none;
+  width: min(74vw, 420px);
+}
+.panels img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+}
+.stage.is-flat .panels {
+  position: static;
+  width: auto;
+  height: auto;
+  padding: 20px var(--edge) 8px;
+  overflow: auto hidden;
+  clip-path: none;
+  scroll-snap-type: x proximity;
+}
+.is-flat .panels li {
+  scroll-snap-align: center;
+}
+.stage.is-flat .stage-hint {
+  display: none;
+}
+@media (scripting: none) {
+  article .stage .panels {
+    position: static;
+    width: auto;
+    height: auto;
+    padding: 20px var(--edge) 8px;
+    overflow: auto hidden;
+    clip-path: none;
+  }
+  .stage .stage-hint {
+    display: none;
+  }
+}
 .look {
   display: block;
   cursor: zoom-in;

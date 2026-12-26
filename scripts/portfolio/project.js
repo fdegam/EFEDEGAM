@@ -78,3 +78,8 @@ viewer.addEventListener("close", () => {
   opener = null;
 });
 addEventListener("keydown", (event) => event.key === "Escape" && !viewer.open && !event.defaultPrevented && goBack());
+
+/* The bottle and the panels, in 3D; if they can't be, their pictures stay. */
+const stage = document.querySelector("[data-bottle]");
+if (stage)
+  import("./bottle.js").then(({ raise }) => raise(stage)).catch(() => stage.classList.add("is-flat"));

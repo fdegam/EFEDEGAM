@@ -122,7 +122,7 @@ class PortfolioChecks(unittest.TestCase):
 
     def test_drawings_enlarge(self):
         self.page.goto(f'{self.url}/portfolio/{SLUGS[0]}/')
-        look = self.page.locator('.look').first
+        look = self.page.locator('figure .look').first
         look.click()
         viewer = self.page.locator('.viewer')
         expect(viewer).to_be_visible()
@@ -136,6 +136,96 @@ class PortfolioChecks(unittest.TestCase):
         expect(viewer).not_to_be_visible()
         expect(look).to_be_focused()
         self.assertIn(f'/portfolio/{SLUGS[0]}/', self.page.url)
+
+    def test_bottle_turns_comes_close_and_steps_back(self):
+        self.page.emulate_media(reduced_motion='reduce')
+        self.page.goto(f'{self.url}/portfolio/de-piedra-y-miel/?debug', wait_until='domcontentloaded')
+        stage = self.page.locator('[data-bottle]')
+        stage.scroll_into_view_if_needed()
+        self.page.wait_for_function('window.__bottle', timeout=60000)
+        expect(stage).to_have_class(re.compile('is-raised'))
+        state = lambda: self.page.evaluate('({...__bottle.state})')
+        near = lambda value: self.page.wait_for_function(f'__bottle.state.near === {value}')
+        bottle = stage.locator('canvas')
+        bottle.evaluate("e => e.scrollIntoView({block: 'start', behavior: 'instant'})")
+        box = bottle.bounding_box()
+        x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] * 0.6
+        before = state()['yaw']
+        self.page.mouse.move(x, y)
+        self.page.mouse.down()
+        self.page.mouse.move(x + 120, y, steps=4)
+        self.page.mouse.up()
+        self.assertGreater(state()['yaw'], before + 0.5)
+        self.assertEqual(state()['near'], 0, 'Turning it is not pressing it')
+        # By the neck it tilts instead, and the mead runs to stay level.
+        turned = state()['yaw']
+        standing = self.page.evaluate('__bottle.mead.w')
+        neck = box['y'] + box['height'] * 0.12
+        self.page.mouse.move(x, neck)
+        self.page.mouse.down()
+        self.page.mouse.move(x + 200, neck, steps=5)
+        self.page.wait_for_function('Math.abs(__bottle.mead.y - Math.cos(__bottle.state.roll)) < 0.02 && __bottle.state.roll < -0.8')
+        self.assertEqual(state()['yaw'], turned)
+        self.assertLess(self.page.evaluate('__bottle.mead.w'), standing - 0.5)
+        self.page.mouse.up()
+        self.page.wait_for_function('__bottle.state.roll === 0')
+        self.page.mouse.click(x, y)
+        near(1)
+        bottle.press('Escape')  # steps back from the bottle, not from the page
+        near(0)
+        bottle.press('Enter')
+        near(1)
+        self.assertIn('/de-piedra-y-miel/', self.page.url)
+
+    def test_panels_come_out_and_open(self):
+        self.page.emulate_media(reduced_motion='reduce')
+        self.page.goto(f'{self.url}/portfolio/de-piedra-y-miel/?debug', wait_until='domcontentloaded')
+        self.page.wait_for_function('window.__bottle', timeout=60000)
+        self.assertEqual(self.page.evaluate('__bottle.ring.out'), -1, 'The bottle is first')
+        self.page.wait_for_function('__bottle.ring.panels.some(p => p.mesh.visible && p.uniforms.shown.value === 1)', timeout=30000)
+        # Where each panel in sight is on the screen.
+        spots = lambda: self.page.evaluate("""() => { const box = __bottle.canvas.getBoundingClientRect();
+            return __bottle.ring.panels.filter(p => p.mesh.visible).map(p => { const v = p.mesh.position.clone().project(__bottle.camera);
+              return { i: p.i, x: box.x + (v.x + 1) / 2 * box.width, y: box.y + (1 - v.y) / 2 * box.height }; })
+              .filter(s => s.x > 60 && s.x < innerWidth - 60 && Math.abs(s.x - innerWidth / 2) > 150); }""")
+        # Dragged, they go round and nothing opens.
+        viewer = self.page.locator('.viewer')
+        first = spots()[0]
+        at = self.page.evaluate('__bottle.ring.move.at')
+        yaw = self.page.evaluate('__bottle.state.yaw')
+        self.page.mouse.move(first['x'], first['y'])
+        self.page.mouse.down()
+        self.page.mouse.move(first['x'] + 60, first['y'], steps=4)
+        self.page.mouse.up()
+        self.assertLess(self.page.evaluate('__bottle.ring.move.at'), at - 0.3)
+        self.assertEqual(self.page.evaluate('__bottle.state.yaw'), yaw)
+        expect(viewer).to_be_hidden()
+        # Pressed, it is seen whole.
+        self.page.wait_for_timeout(300)
+        spot = spots()[0]
+        self.page.mouse.click(spot['x'], spot['y'])
+        expect(viewer).to_be_visible()
+        links = self.page.locator('.panels a')
+        self.assertEqual(viewer.get_attribute('aria-label'), links.nth(spot['i']).locator('img').get_attribute('alt'))
+        self.page.keyboard.press('Escape')
+        expect(viewer).to_be_hidden()
+        self.assertIn('/de-piedra-y-miel/', self.page.url)
+        # From the keyboard, the one in turn is marked beside the bottle.
+        self.page.locator('.bottle').focus()
+        self.page.keyboard.press('Tab')
+        self.page.wait_for_function('__bottle.ring.panels.some(p => p.uniforms.picked.value === 1 && p.mesh.visible)')
+        self.page.keyboard.press('Enter')
+        expect(viewer).to_be_visible()
+
+    def test_opening_without_3d_keeps_its_pictures(self):
+        self.page.add_init_script("HTMLCanvasElement.prototype.getContext = () => null")
+        self.page.goto(f'{self.url}/portfolio/de-piedra-y-miel/', wait_until='domcontentloaded')
+        expect(self.page.locator('.stage')).to_have_class(re.compile('is-flat'), timeout=30000)
+        expect(self.page.locator('.stage-box img')).to_be_visible()
+        expect(self.page.locator('[data-bottle] canvas')).to_have_count(0)
+        expect(self.page.locator('.stage-hint')).to_be_hidden()
+        self.page.locator('.panels a').first.click()
+        expect(self.page.locator('.viewer')).to_be_visible()
 
     def test_phone_fits(self):
         self.new_context(viewport={'width': 390, 'height': 760}, has_touch=True, is_mobile=True, reduced_motion='reduce')

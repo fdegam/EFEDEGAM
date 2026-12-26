@@ -1,6 +1,6 @@
 """Cuts the drawings out of a project's presentation sheets into light WebP images.
 
-    python3 tools/prepare_panels.py parasitar CARPETA_CON_LAS_HOJAS
+    python3 tools/prepare_panels.py parasitar CARPETA_CON_LAS_HOJAS [dibujo ...]
 
 The sheets are the numbered panels (4.pdf) or pages already exported (14.png).
 
@@ -42,6 +42,11 @@ CUTS = {
         "panel-5": (5, None, []),
     },
     "de-piedra-y-miel": {
+        # Whole panels, for the carousel. The tutors' names stay out: only the author's is public.
+        "panel-03": ("panel-3", None, [[(546, 871.6), (609, 871.6), (609, 888), (546, 888)]]),
+        "panel-08": ("panel-8", None, [[(546, 139.4), (609, 139.4), (609, 155), (546, 155)]]),
+        "panel-12": ("panel-12", None, [[(549, 869.2), (611, 869.2), (611, 885), (549, 885)]]),
+        "panel-13": ("panel-13", None, []),
         "exterior": ("47", (41, 576, 583.4, 839), [], 1900),
         "gruas": ("14+15", (88, 43, 1198, 855), [
             [(910, 225), (1230, 225), (1230, 412), (910, 412)],
@@ -86,12 +91,12 @@ def pages(names, folder):
 
 def cut(sheet, box, blanks, frame=False):
     k = sheet.height / 900
-    if box is None:
-        return sheet
     sheet = sheet.copy()
     draw = ImageDraw.Draw(sheet)
     for shape in blanks:
         draw.polygon([(x * k, y * k) for x, y in shape], fill="white")
+    if box is None:
+        return sheet
     image = sheet.crop([round(v * k) for v in box])
     if frame:
         return image
@@ -99,10 +104,10 @@ def cut(sheet, box, blanks, frame=False):
     return image.crop(ink.getbbox())
 
 
-def main(project, folder):
+def main(project, folder, *only):
     out = ROOT / "assets" / "projects" / project
     out.mkdir(parents=True, exist_ok=True)
-    cuts = CUTS[project]
+    cuts = {name: c for name, c in CUTS[project].items() if not only or name in only}
     with tempfile.TemporaryDirectory() as temp:
         for suffix, dpi, widest in (("", 100, 1900), ("-z", 200, 4000)):
             sheets = {
@@ -110,9 +115,9 @@ def main(project, folder):
                 for n in {c[0] for c in cuts.values()}
             }
             for name, (panel, box, blanks, *more) in cuts.items():
-                if box is None and not suffix:
+                if box is None:
                     image = cut(sheets[panel], box, blanks)
-                    image.thumbnail((900, 1400), Image.LANCZOS)
+                    image.thumbnail((2800, 4000) if suffix else (900, 1400), Image.LANCZOS)
                 else:
                     image = cut(sheets[panel], box, blanks, "frame" in more)
                     image.thumbnail((more[0] if more and not suffix else widest, 5200), Image.LANCZOS)
@@ -122,4 +127,4 @@ def main(project, folder):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:])

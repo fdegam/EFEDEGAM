@@ -35,6 +35,8 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 | `styles/portfolio.css`              | Aspecto del portfolio y de los proyectos                    |
 | `scripts/portfolio/drawer.js`       | Cajón 3D del portfolio y paso a cada proyecto               |
 | `scripts/portfolio/project.js`      | Página de un proyecto: volver al cajón y ampliar dibujos    |
+| `scripts/portfolio/bottle.js`       | Botella de «de Piedra y miel» en 3D: girar, inclinar, acercarse |
+| `scripts/portfolio/panels.js`       | Paneles que salen alrededor de la botella, y su movimiento  |
 | `scripts/space/archive.js`          | Archivo compartido por la sala y el portfolio: luz y cajones |
 | `scripts/space/folders.js`          | Carpetas del cajón 023 y su animación                       |
 | `styles/space.css`                  | Presentación y adaptación a pantallas                       |

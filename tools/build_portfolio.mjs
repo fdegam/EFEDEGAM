@@ -127,6 +127,31 @@ function figure(project, image, first) {
           </figure>`;
 }
 
+/**
+ * What opens the page: the bottle, to turn by hand, and the panels, which come
+ * out from behind it. Without 3D, its picture and the panels in a row.
+ */
+function stage(project) {
+  const { bottle, panels } = project;
+  const at = `../../assets/projects/${project.slug}/`;
+  return `
+        <section class="stage" data-bottle="${at}${bottle.label}.webp" aria-label="Botella y paneles">
+          <div class="stage-box">
+            <img src="${at}${bottle.file}.webp" width="${bottle.width}" height="${bottle.height}" alt="${escape(bottle.alt)}" fetchpriority="high" />
+          </div>
+          <ul class="panels">${panels
+            .map(
+              (panel) => `
+            <li><a href="${at}${panel.file}-z.webp" class="look" aria-label="Ampliar: ${escape(panel.caption)}" data-alive="${escape(JSON.stringify(panel.alive))}">
+              <img src="${at}${panel.file}.webp" width="${panel.width}" height="${panel.height}" alt="${escape(panel.alt)}" decoding="async" />
+            </a></li>`,
+            )
+            .join("")}
+          </ul>
+          <p class="stage-hint">${escape(bottle.hint)}</p>
+        </section>`;
+}
+
 /** Tall narrow drawings that follow each other stand in one row. */
 function figures(project, images) {
   let html = "";
@@ -196,7 +221,7 @@ function projectPage(project, i) {
       <a class="quiet" href="../">${NAME}</a>
     </header>
     <main>
-      <article>
+      <article>${project.bottle ? stage(project) : ""}
         <div class="opening">
           <h1>${escape(project.title)}</h1>
           <p class="summary">${escape(project.summary)}</p>
@@ -208,7 +233,7 @@ function projectPage(project, i) {
             .join("")}
           </dl>
         </div>
-        <section class="hero">${figure(project, hero, true)}
+        <section class="hero">${figure(project, hero, !project.bottle)}
         </section>${body}
       </article>
     </main>
