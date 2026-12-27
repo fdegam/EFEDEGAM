@@ -5,7 +5,7 @@ const sh=(t,s)=>{const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o
 const P=g.createProgram();g.attachShader(P,sh(g.VERTEX_SHADER,`#version 300 es
 in vec3 p;uniform mat4 M;uniform int base;flat out int id;void main(){id=base+gl_VertexID/3+1;gl_Position=M*vec4(p,1.);}`));g.attachShader(P,sh(g.FRAGMENT_SHADER,`#version 300 es
 precision highp float;precision highp int;flat in int id;out vec4 c;void main(){c=vec4(id&255,(id>>8)&255,(id>>16)&255,255)/255.;}`));g.linkProgram(P);g.useProgram(P);
-let tot=0;const D=[];for(const p of m.parts){const nt=p.t/3;if(p.m!='barrel'&&p.m!='glass'){const I=new Uint32Array(buf,p.i,p.t),V=new Float32Array(buf,p.p,p.n*3),A=new Float32Array(p.t*3);for(let i=0;i<p.t;i++){const k=I[i]*3;A[i*3]=V[k];A[i*3+1]=V[k+1];A[i*3+2]=V[k+2]}
+let tot=0;const D=[];for(const p of m.parts){const nt=p.t/3;if(p.m!='barrel'&&p.m!='glass'&&p.m!='film'&&p.m!='shaft'){const I=new Uint32Array(buf,p.i,p.t),V=new Float32Array(buf,p.p,p.n*3),A=new Float32Array(p.t*3);for(let i=0;i<p.t;i++){const k=I[i]*3;A[i*3]=V[k];A[i*3+1]=V[k+1];A[i*3+2]=V[k+2]}
  const va=g.createVertexArray();g.bindVertexArray(va);const b=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,A,g.STATIC_DRAW);g.enableVertexAttribArray(0);g.bindAttribLocation(P,0,'p');g.vertexAttribPointer(g.getAttribLocation(P,'p'),3,g.FLOAT,false,0,0);D.push([va,tot,p.t])}tot+=nt}
 window.tot=tot;const uM=g.getUniformLocation(P,'M'),uB=g.getUniformLocation(P,'base');g.enable(g.DEPTH_TEST);g.viewport(0,0,F,F);const px=new Uint8Array(F*F*4),p32=new Uint32Array(px.buffer);
 const mul=(a,b)=>{const o=new Float32Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o[i*4+j]=s}return o};

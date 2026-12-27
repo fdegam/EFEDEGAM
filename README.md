@@ -35,9 +35,10 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 | `styles/portfolio.css`              | Aspecto del portfolio y de los proyectos                    |
 | `scripts/portfolio/drawer.js`       | Cajón 3D del portfolio y paso a cada proyecto               |
 | `scripts/portfolio/project.js`      | Página de un proyecto: volver al cajón y ampliar dibujos    |
-| `scripts/portfolio/bottle.js`       | Botella de «de Piedra y miel» en 3D: girar, inclinar, acercarse |
+| `scripts/portfolio/bottle.js`       | Botella de «de Piedra y miel» en 3D: girar, inclinar, entrar |
+| `scripts/portfolio/bottle-points.js` | La nube de puntos que forma la botella                     |
 | `scripts/portfolio/panels.js`       | Paneles que salen alrededor de la botella, y su movimiento  |
-| `scripts/portfolio/walk.js`        | Paseo por el monasterio: se entra por la copa de la etiqueta |
+| `scripts/portfolio/walk.js`        | Paseo por el monasterio: se entra pulsando la botella   |
 | `scripts/portfolio/walk-materials.js` | Piedra, madera, hierba y lo demás del paseo, sin imágenes   |
 | `scripts/space/archive.js`          | Archivo compartido por la sala y el portfolio: luz y cajones |
 | `scripts/space/folders.js`          | Carpetas del cajón 023 y su animación                       |
@@ -73,7 +74,7 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 | `tools/split_carpet_textures.py`    | Saca del GLB las texturas de la moqueta (modelo más ligero) |
 | `tools/build_portfolio.mjs`         | Escribe `portfolio/`, la lista de `index.html` y el mapa del sitio |
 | `tools/prepare_panels.py`           | Recorta los dibujos de las láminas (PDF o PNG) y los aligera |
-| `tools/walk/`                      | Quita del modelo lo que no se ve desde el camino y lo comprime |
+| `tools/walk/`                      | Quita del modelo lo que no se ve, saca su nube de puntos y lo comprime |
 | `tests/`                            | Comprobaciones de la entrada, acceso sin 3D e interacciones |
 
 `espacio.html` solo redirige a la raíz para mantener los enlaces anteriores. La portada, la sala CSS, los antiguos menús y sus recursos se han retirado; permanecen en el historial de Git.

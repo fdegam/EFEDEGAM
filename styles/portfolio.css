@@ -307,7 +307,9 @@ article .stage {
 .bottle:focus-visible {
   outline-offset: -4px;
 }
-.bottle.on-cup,
+.bottle.on-bottle {
+  cursor: pointer;
+}
 .bottle.on-panel {
   cursor: zoom-in;
 }
@@ -319,7 +321,28 @@ article .stage {
   cursor: grabbing;
 }
 .is-raised .stage-box img {
+  opacity: 0;
   visibility: hidden;
+  transition:
+    opacity 0.5s,
+    visibility 0s 0.5s;
+}
+/* What pressing the bottle does; only shown where it can be done. */
+.stage-walk {
+  margin: 0;
+  padding: 6px var(--edge) 2px;
+  text-align: center;
+  text-wrap: balance;
+}
+.stage-walk strong {
+  display: block;
+  font-size: clamp(19px, 2vw, 25px);
+  font-weight: 500;
+  line-height: 1.25;
+}
+.stage-walk span {
+  font-size: 14px;
+  color: var(--soft);
 }
 .stage-hint {
   padding: 10px var(--edge) 0;
@@ -393,7 +416,7 @@ article .stage {
   position: fixed;
   inset: 0;
   z-index: 20;
-  background: #e9e7e3; /* the sky in the cup */
+  background: #000; /* the dark behind the points of the bottle */
   animation: walk-in 0.6s both;
   transition: opacity 0.7s;
   touch-action: none;

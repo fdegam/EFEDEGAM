@@ -42,10 +42,12 @@ export const projects = [
       label: "etiqueta-3d",
       width: 1100,
       height: 1557,
-      hint: "Arrastra la botella para girarla, o cógela del cuello para inclinarla. Púlsala para acercarte. Pulsa un panel para verlo entero.",
-      // The walk through the monastery, behind the cup on the label.
+      hint: "Arrastra la botella para girarla, o cógela del cuello para inclinarla.",
+      nearHint: "Púlsala para acercarte.",
+      panelsHint: "Pulsa un panel para verlo entero.",
+      // The walk through the monastery: pressing the bottle, through the cup on its label.
       walk: "paseo/",
-      walkHint: "De cerca, pulsa la copa de la etiqueta para entrar en el monasterio.",
+      walkHint: ["Pulsa la botella", "Vive la experiencia digital del monasterio"],
       alt: "Botella de hidromiel con la etiqueta naranja de «de Piedra y miel».",
     },
     // `alive`: what moves in each panel, as [how, x, y, half width, half height], in parts of the sheet.

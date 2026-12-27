@@ -148,7 +148,12 @@ function stage(project) {
             )
             .join("")}
           </ul>
-          <p class="stage-hint">${escape(bottle.hint)}${bottle.walk ? `<span class="stage-walk" hidden> ${escape(bottle.walkHint)}</span>` : ""}</p>
+${
+            bottle.walk
+              ? `          <p class="stage-walk" hidden><strong>${escape(bottle.walkHint[1])}</strong> <span>${escape(bottle.walkHint[0])}</span></p>
+`
+              : ""
+          }          <p class="stage-hint">${escape(bottle.hint)} <span class="stage-near">${escape(bottle.nearHint)}</span> ${escape(bottle.panelsHint)}</p>
         </section>`;
 }
 
