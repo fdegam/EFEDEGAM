@@ -3,17 +3,23 @@ import { MeshoptDecoder } from "../../vendor/three/addons/libs/meshopt_decoder.m
 import { material, SHEETS } from "./walk-materials.js";
 
 /**
- * The walk through the monastery. Nothing is there beforehand: the space is
- * read around whoever walks (columns of stretched light first, then grains,
- * then stone and wood) and comes undone behind them. It begins in the air: the
- * whole monastery, drawn in points as an axonometric in the dark; walking
- * comes down from there to the ground. It follows a path in
- * five parts, each loaded while walking through the one before.
- * Wheel, arrows or a finger to walk; drag to look around. Escape, the
- * browser's back, or walking back out through the start, to leave.
+ * The walk through the monastery, free: whoever enters goes wherever they like,
+ * room by room. The room they are in is there whole, from floor to roof; what
+ * is not in it is undone, and is not even drawn: only a cloud of points is
+ * left of it, always there. Going through a door, the next room is read from
+ * the door outwards while the one behind comes apart. It begins in the air:
+ * the whole monastery in points, as an axonometric in the dark, and comes
+ * down by itself to the ground. Where one can stand was worked out beforehand (tools/walk).
+ * W A S D or the arrows walk, dragging looks around, a press on the floor
+ * goes there. Only Escape or the browser's back leave.
  */
 const EYE = 1.62;
-const PLACES = ["Portada, claustro y sala capitular", "Iglesia", "Bodega", "Barricas", "Escalera, planta primera y laboratorio"];
+/** How fast one walks, in metres a second, and how long the descent takes, in seconds. */
+const PACE = 2.5,
+  DESCENT = 6;
+/** Rooms that can be in sight at once (the one here, those coming undone) and the boxes that make one. */
+const SLOTS = 3,
+  BOXES = 5;
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const around = (a) => ((((a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
 
@@ -25,83 +31,11 @@ export function prepare(base) {
   ]).then(([json]) => {
     json.files = [];
     json.file = (name) => (json.files[name] ??= fetch(base + name).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(name)))));
-    for (const name of ["1.bin", "sombra.bin", "nube1.bin"]) json.file(name).catch(() => delete json.files[name]);
+    for (const name of ["sur.bin", "suelo.bin", "sombra.bin", "nube1.bin"]) json.file(name).catch(() => delete json.files[name]);
     return json;
   });
   index.catch(() => (index = null));
   return index;
-}
-
-/** What is seen at each step of a part: place, gaze, reach, light. */
-function track(leg) {
-  const STEP = 0.1;
-  const P = leg.path,
-    far = [0];
-  for (let i = 1; i < P.length; i++) far.push(far[i - 1] + Math.hypot(...P[i].map((v, k) => v - P[i - 1][k])));
-  const length = far.at(-1),
-    n = Math.floor(length / STEP) + 1;
-  const raw = [];
-  for (let i = 0, k = 0; i < n; i++) {
-    const d = i * STEP;
-    while (k < P.length - 2 && far[k + 1] < d) k++;
-    const f = clamp((d - far[k]) / (far[k + 1] - far[k] || 1), 0, 1);
-    const [x, y, z] = P[k].map((v, j) => lerp(v, P[k + 1][j], f));
-    raw.push([x, z, -y]);
-  }
-  /** Rounds off a list of numbers: `reach` steps to each side. */
-  const soft = (list, reach) =>
-    list.map((_, i) => {
-      let sum = 0,
-        all = 0;
-      const wide = Math.min(reach, i, list.length - 1 - i); // the ends stay
-      for (let j = -wide; j <= wide; j++) {
-        const w = 1 + Math.cos((Math.PI * j) / (wide + 1));
-        sum += w * list[i + j];
-        all += w;
-      }
-      return sum / all;
-    });
-  const place = [0, 1, 2].map((k) => soft(raw.map((p) => p[k]), k === 1 ? 6 : 8));
-  const at = (i) => place.map((list) => list[clamp(i, 0, n - 1)]);
-  const last = at(n - 1).map((v, k) => (v - at(n - 9)[k]) / 8);
-  const yaw = [],
-    pitch = [],
-    value = { r: [], ex: [], l: [] };
-  for (let i = 0; i < n; i++) {
-    const d = i * STEP,
-      here = at(i);
-    let to = [0, 0, 0];
-    for (const ahead of [12, 24, 38]) {
-      const over = Math.max(0, i + ahead - (n - 1));
-      at(i + ahead).forEach((v, k) => (to[k] += (v + last[k] * over - here[k]) / 3));
-    }
-    let lift = 0.7;
-    const gaze = leg.gaze.find((g) => d >= g.a && d < g.b)?.look ?? leg.stops.find((s) => d >= Math.min(s.d, length) - s.near && d < s.d + 0.4)?.look;
-    if (gaze) {
-      to = [gaze[0] - here[0], gaze[2] - here[1] - EYE, -gaze[1] - here[2]];
-      lift = 1;
-    }
-    const turn = Math.atan2(to[0], -to[2]);
-    yaw.push(i ? yaw[i - 1] + around(turn - yaw[i - 1]) : turn);
-    pitch.push(Math.atan2(to[1], Math.hypot(to[0], to[2])) * lift);
-    const now = leg.seg.findLast((s) => d >= s.d);
-    for (const k in value) value[k].push(now[k]);
-  }
-  const all = { x: place[0], y: place[1], z: place[2], yaw: soft(yaw, 24), pitch: soft(pitch, 24) };
-  // Which way it goes, whatever it looks at.
-  const way = soft(yaw.map((_, i) => { const a = at(i - 4), b = at(i + 4); return Math.atan2(b[0] - a[0], -(b[2] - a[2])); }).reduce((l, v) => (l.push(l.length ? l.at(-1) + around(v - l.at(-1)) : v), l), []), 10);
-  for (const k in value) all[k] = soft(value[k], 25);
-  all.way = way;
-  return {
-    length: (n - 1) * STEP,
-    read(d) {
-      const f = clamp(d / STEP, 0, n - 1.001),
-        i = Math.floor(f);
-      const out = {};
-      for (const k in all) out[k] = lerp(all[k][i], all[k][i + 1], f - i);
-      return out;
-    },
-  };
 }
 
 function caskShape(sides) {
@@ -125,31 +59,38 @@ function caskShape(sides) {
   return shape;
 }
 
-/** The part under the egg-box roof, where the sky is seen from inside. */
-const WINERY = 2;
-/** Where its end glazing stands, clear from floor to roof. */
-const PANE = -34.72;
-/** The middle of it all, and how much walking the descent takes, in metres. */
+/** The middle of it all, seen from the air. */
 const MIDDLE = new THREE.Vector3(5, 1, -43),
-  DESCENT = 15;
+  NOWHERE = new THREE.Vector3(0, 9999, 0);
 
 /** How far from being solid a place is: 0, solid; 1, only points. */
 const READ = /* glsl */ `
-  uniform vec3 me, ahead;
-  uniform float reach, time;
+  uniform vec3 me, lo[${SLOTS * BOXES}], hi[${SLOTS * BOXES}], from[${SLOTS}];
+  uniform float front[${SLOTS}], time;
   float h(float n) { return fract(sin(n * 127.1) * 43758.5453); }
   float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float vn(float x) { float i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(h(i), h(i + 1.), f); }
   float vn2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+  // Each room is a few boxes: inside them it turns solid as its front passes,
+  // floor first, and beyond its walls nothing does.
   float unread(vec3 p, vec2 foot) {
-    vec3 r = p - me;
     // The same all along each line, so that it comes and goes with the building itself.
     float n = .28 * vn2(foot * 13.) + .36 * vn2(foot * 2.6) + .36 * vn2(foot * .6);
-    n = .5 + (n - .5) * 1.7;
-    float far = length(r * vec3(1., .62, 1.));
-    // The floor is read first; the heights, last. What lies behind, sooner undone.
-    float e = far * (1. - .26 * dot(normalize(r), ahead)) + .26 * max(r.y - .6, 0.) + (n - .5) * reach * .8;
-    return mix(1., smoothstep(reach * .60, reach * 1.45, e), smoothstep(.0, .6, reach));
+    n = (n - .5) * 1.7;
+    float best = 1.;
+    for (int s = 0; s < ${SLOTS}; s++) {
+      if (front[s] <= 0.) continue;
+      float beyond = 1e3;
+      for (int b = 0; b < ${BOXES}; b++) {
+        vec3 q = max(lo[s * ${BOXES} + b] - p, p - hi[s * ${BOXES} + b]);
+        beyond = min(beyond, length(max(q, 0.)));
+      }
+      if (beyond > 3.) continue;
+      vec3 r = p - from[s];
+      float wide = 1.4 + .24 * min(front[s], 60.), e = length(r * vec3(1., .7, 1.)) + .3 * max(r.y - .6, 0.) + n * wide - front[s];
+      best = min(best, max(smoothstep(-wide, wide * .7, e), smoothstep(.1, 1.9, beyond + n * .7 * step(.01, beyond))));
+    }
+    return best;
   }`;
 
 /**
@@ -265,7 +206,7 @@ const GLINT = {
     }`,
 };
 
-/** Reads the space around the walker; `reach` is how far it is solid. */
+/** Reads the space: what is solid, what is code and what is only points. */
 const READING = /* glsl */ `
   uniform sampler2D colours, depths, cloud;
   uniform vec2 grid;
@@ -288,18 +229,9 @@ const READING = /* glsl */ `
     vec3 a = world(u + vec2(one.x, 0.), w) - p, b = p - world(u - vec2(one.x, 0.), w), e = world(u + vec2(0., one.y), w) - p, f = p - world(u - vec2(0., one.y), w);
     vec3 N = normalize(cross(dot(a, a) < dot(b, b) ? a : b, dot(e, e) < dot(f, f) ? e : f) + 1e-9);
     float d;
-    // What is seen through the end glazing of the winery is read on the glass:
-    // the garden beyond appears with it, however far away it is.
-    vec3 beyond = p - eye;
-    if (day > .5 && eye.x > PANE && p.x < PANE - .1 && eye.y + beyond.y * (PANE - eye.x) / beyond.x < 10.) {
-      p = eye + beyond * (PANE - eye.x) / beyond.x;
-      N = vec3(1., 0., 0.);
-      sky = false;
-    }
     if (sky) {
-      // By day, over the winery, the sky is one more surface: it lies on the roof.
-      vec3 ray = normalize(p - eye);
-      p = eye + ray * min((12. - eye.y) / max(ray.y, 1e-3), 400.);
+      // Where there is a sky to see, it is one more surface, not far away.
+      p = eye + normalize(p - eye) * 24.;
       N = vec3(0., -1., 0.);
     }
     if (dot(N, eye - p) < 0.) N = -N;
@@ -312,7 +244,13 @@ const READING = /* glsl */ `
     vec3 out_ = vec3(sin(turn), 0., cos(turn)), side_ = vec3(out_.z, 0., -out_.x), fall = vec3(-out_.x * sin(lift), cos(lift), -out_.z * sin(lift));
     if (abs(lift) > 1.2) { fall = along; side_ = vec3(along.z, 0., -along.x); }
     vec3 plane = cross(side_, fall), foot = p - fall * dot(p, fall);
-    d = sky && (day < .5 || p.y < eye.y + .5) ? 1. : unread(p, foot.xz);
+    d = sky ? mix(1., unread(p, p.xz), day) : unread(p, foot.xz);
+    if (d < .002) {
+      // Whole: nothing else to work out.
+      vec3 c = seen(u) * (1. - .82 * dot(u - .5, u - .5)) + (h2(px + fract(time)) - .5) * .02;
+      gl_FragColor = vec4(c * dark, 1.);
+      return;
+    }
     float width = exp2(2. * floor(log2(max(deep_, .7) * .0105) * .5)), m = dot(p, side_), run_ = dot(p, fall) / width;
     float x = m / width + 57. * turn + 31. * lift, col = floor(x), wideCol = floor(x / 4.);
     // Each line holds on to the brightest it finds on the same surface.
@@ -338,7 +276,7 @@ const READING = /* glsl */ `
     float patch_ = .5 * vn(m * 1.1 - time * .16) + .3 * vn(m * 4.6 + time * .25) + .2 * h(col);
     float lit = smoothstep(.40, .74, patch_);
     float hold = vn(run_ * width * 1.3 + h(floor(x / 2.)) * 40. + time * .9);
-    float distant = mix(1., .16, smoothstep(reach, reach + 30., far));
+    float distant = mix(1., .16, smoothstep(12., 45., far));
     // Blue as long as it is only read; honey where it is about to be stone.
     float cold = smoothstep(.30, .85, d + .5 * (vn(m * 1.7 + 11. + time * .05) - .5));
     vec3 honey = mix(vec3(1., .52, .18), vec3(1., .84, .58), lit * lum);
@@ -395,12 +333,18 @@ export async function enter(base) {
   wrap.setAttribute("role", "dialog");
   wrap.setAttribute("aria-modal", "true");
   wrap.setAttribute("aria-label", "Paseo por el monasterio");
-  wrap.innerHTML = `<canvas tabindex="0" role="application" aria-label="Flechas arriba y abajo para andar, izquierda y derecha para mirar. Escape para salir."></canvas>
-    <p class="walk-hint">${phone ? "Desliza hacia arriba para andar y a los lados para mirar." : "Rueda o flechas para andar. Arrastra para mirar."}</p>
-    <p class="walk-place" aria-live="polite"></p>`;
+  wrap.innerHTML = `<canvas tabindex="0" role="application" aria-label="W A S D o flechas para andar, izquierda y derecha para girar. Escape para salir."></canvas>
+    <p class="walk-hint">${
+      phone
+        ? "<span>Toca el suelo para ir</span><span>Arrastra para mirar</span><span>Atrás para salir</span>"
+        : "<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> andar</span><span>Arrastra para mirar</span><span>Pulsa el suelo para ir</span><span><kbd>Esc</kbd> salir</span>"
+    }</p>
+    <p class="walk-place" aria-live="polite"></p>
+    ${phone ? '<i class="walk-stick" aria-hidden="true"><b></b></i>' : ""}`;
   const canvas = wrap.querySelector("canvas"),
     hint = wrap.querySelector(".walk-hint"),
-    said = wrap.querySelector(".walk-place");
+    said = wrap.querySelector(".walk-place"),
+    stick = wrap.querySelector(".walk-stick");
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -436,8 +380,9 @@ export async function enter(base) {
   scene.add(sky);
   const camera = new THREE.PerspectiveCamera(72, 1, 0.08, 4000);
 
-  /* The five parts. */
-  const lamp = { value: 0 };
+  /* The rooms. */
+  const lamp = { value: 0 },
+    time = { value: 0 };
   const unpack = (bytes, mesh, key, count, stride) => {
     const [from, size] = mesh[key],
       out = new Uint8Array(count * stride);
@@ -467,49 +412,186 @@ export async function enter(base) {
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(unpack(bytes, mesh, "i", mesh.t, 4)), 1));
     return g;
   };
-  const shownOnce = () => shown >= 0;
   const cask = caskShape(phone ? 16 : 24);
   const looks = {};
-  const lookOf = (name) => (looks[name] ??= material(name, { sun: json.sun, lamp }));
-  const parts = json.legs.map((leg) => ({ leg, track: track(leg), group: null, asked: false }));
+  const lookOf = (name) => (looks[name] ??= material(name, { sun: json.sun, lamp, time }));
+  // What is hidden behind something else is not worked out: first the depth alone, then the colour.
+  const first = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
+  const thin = new Set(["glass", "film", "shaft", "lawn", "leaf"]);
+  const world = ([x, y, z]) => new THREE.Vector3(x, z, -y);
+  const rooms = json.rooms.map((data) => ({
+    ...data,
+    out: ["sur", "norte", "oeste"].includes(data.id),
+    lo: data.solid.map((b) => new THREE.Vector3(b[0], b[2], -b[4])),
+    hi: data.solid.map((b) => new THREE.Vector3(b[3], b[5], -b[1])),
+    from: new THREE.Vector3(),
+    front: 0, // how far from there it is solid, in metres
+    whole: 60, // from where on there is nothing left to read
+    group: null,
+    asked: false,
+  }));
   function load(i) {
-    const part = parts[i];
-    if (!part || part.asked) return;
-    part.asked = true;
-    json.file(`${i + 1}.bin`).then(
-      (bytes) => {
-        if (closed) return;
-        const group = new THREE.Group();
-        for (const mesh of part.leg.meshes) {
-          const o = place(shape(bytes, mesh), material(mesh.m, { sun: json.sun, lamp, packed: { corner: new THREE.Vector3(...mesh.lo), size: mesh.sc * 65535 } }), mesh);
-          o.receiveShadow = true;
-          group.add(o);
+    const room = rooms[i];
+    if (room.asked) return;
+    room.asked = true;
+    json.file(`${room.id}.bin`).then((bytes) => {
+      if (closed) return;
+      const group = new THREE.Group();
+      for (const mesh of room.meshes) {
+        const o = place(shape(bytes, mesh), material(mesh.m, { sun: json.sun, lamp, time, packed: { corner: new THREE.Vector3(...mesh.lo), size: mesh.sc * 65535 } }), mesh);
+        o.receiveShadow = true;
+        group.add(o);
+        if (!thin.has(mesh.m)) {
+          const depth = place(o.geometry, first, mesh);
+          depth.renderOrder = -1;
+          group.add(depth);
         }
-        const casks = new THREE.InstancedMesh(cask, lookOf("cask"), part.leg.barrels.length),
+      }
+      if (room.barrels.length) {
+        const casks = new THREE.InstancedMesh(cask, lookOf("cask"), room.barrels.length),
           m = new THREE.Matrix4(),
           q = new THREE.Quaternion();
-        part.leg.barrels.forEach(([x, y, z, axis], k) => {
+        room.barrels.forEach(([x, y, z, axis], k) => {
           q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(+(axis === 0), +(axis === 1), +(axis === 2)));
           casks.setMatrixAt(k, m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)));
         });
-        casks.castShadow = casks.receiveShadow = true;
+        casks.receiveShadow = true;
         casks.frustumCulled = false;
         group.add(casks);
-        group.visible = false;
-        root.add(group);
-        // Its materials are made ready first, so that it does not stop when it appears.
-        renderer.setRenderTarget(target);
-        const ready = renderer.compileAsync(group, camera, scene);
-        renderer.setRenderTarget(null);
-        return ready.then(() => (part.group = group));
-      },
-    ).catch(() => {
-      delete json.files[`${i + 1}.bin`];
-      if (closed) return;
-      if (!i && !shownOnce()) return leave();
-      setTimeout(() => (part.asked = false), 3000);
+      }
+      group.visible = false;
+      root.add(group);
+      // Its materials are made ready first, so that it does not stop when it appears.
+      renderer.setRenderTarget(target);
+      const ready = renderer.compileAsync(group, camera, scene);
+      renderer.setRenderTarget(null);
+      delete json.files[`${room.id}.bin`]; // it is on the graphics card now
+      return ready.then(() => (room.group = group));
+    }).catch(() => {
+      delete json.files[`${room.id}.bin`];
+      if (!closed) setTimeout(() => (room.asked = false), 3000);
     });
   }
+
+  /* The floor: every place where one can stand, with its height and its room. */
+  let floor = null;
+  json.file("suelo.bin").then((bytes) => {
+    const { n, x, y, d } = json.floor,
+      out = new Uint8Array(n * 8);
+    MeshoptDecoder.decodeVertexBuffer(out, n, 8, new Uint8Array(bytes));
+    const q = new Uint16Array(out.buffer);
+    let wide = 0,
+      deep = 0;
+    for (let k = 0; k < n; k++) (wide = Math.max(wide, q[k * 4] + 1)), (deep = Math.max(deep, q[k * 4 + 1] + 1));
+    const starts = new Int32Array(wide * deep + 1).fill(-1),
+      height = new Float32Array(n);
+    for (let k = n - 1; k >= 0; k--) (starts[q[k * 4] * deep + q[k * 4 + 1]] = k), (height[k] = q[k * 4 + 2] / 1000 - 20);
+    const column = (i, j) => (i < 0 || j < 0 || i >= wide || j >= deep ? -1 : starts[i * deep + j]);
+    /** The cell at (i, j) nearest to a height, or -1. */
+    const cell = (i, j, z, step = 0.4) => {
+      let best = -1,
+        off = step;
+      for (let k = column(i, j); k >= 0 && k < n && q[k * 4] === i && q[k * 4 + 1] === j; k++)
+        if (Math.abs(height[k] - z) <= off) (off = Math.abs(height[k] - z)), (best = k);
+      return best;
+    };
+    const at = (px, py, z, step) => cell(Math.floor((px - x) / d), Math.floor((py - y) / d), z, step);
+    floor = {
+      at,
+      room: (k) => q[k * 4 + 3],
+      middle: (k) => [x + (q[k * 4] + 0.5) * d, y + (q[k * 4 + 1] + 0.5) * d, height[k]],
+      /** The height there, evened out between the cells around. */
+      height(px, py, z) {
+        const a = (px - x) / d - 0.5,
+          b = (py - y) / d - 0.5,
+          i = Math.floor(a),
+          j = Math.floor(b);
+        let sum = 0,
+          all = 0;
+        for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+          const k = cell(i + u, j + v, z, 0.55),
+            w = (u ? a - i : 1 - a + i) * (v ? b - j : 1 - b + j);
+          if (k >= 0) (sum += w * height[k]), (all += w);
+        }
+        return all > 0.01 ? sum / all : z;
+      },
+      /** The nearest place to stand, no more than `reach` metres away. */
+      near(px, py, z, reach, step) {
+        const r = Math.ceil(reach / d);
+        let best = -1,
+          off = reach;
+        for (let i = -r; i <= r; i++)
+          for (let j = -r; j <= r; j++) {
+            const far = Math.hypot(i, j) * d;
+            if (far >= off) continue;
+            const k = at(px + i * d, py + j * d, z, step);
+            if (k >= 0) (off = far), (best = k);
+          }
+        return best;
+      },
+      /** Whether one can walk straight from a place to a cell. */
+      straight(ax, ay, az, b) {
+        const [bx, by] = this.middle(b),
+          many = Math.ceil(Math.hypot(bx - ax, by - ay) / 0.08);
+        let z = az;
+        for (let k = 1; k <= many; k++) {
+          const c = at(lerp(ax, bx, k / many), lerp(ay, by, k / many), z);
+          if (c < 0) return false;
+          z = height[c];
+        }
+        return Math.abs(z - height[b]) < 0.5;
+      },
+      /** The way from a cell to another, round the walls: a list of places, or null. */
+      way(a, b) {
+        const cost = new Map([[a, 0]]),
+          back = new Map(),
+          heap = [[0, a]],
+          [bx, by] = this.middle(b);
+        const push = (item) => {
+          let k = heap.push(item) - 1;
+          while (k && heap[(k - 1) >> 1][0] > item[0]) (heap[k] = heap[(k - 1) >> 1]), (k = (k - 1) >> 1);
+          heap[k] = item;
+        };
+        const pop = () => {
+          const top = heap[0],
+            item = heap.pop();
+          if (heap.length) {
+            let k = 0;
+            for (let c; (c = 2 * k + 1) < heap.length; k = c) {
+              if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++;
+              if (heap[c][0] >= item[0]) break;
+              heap[k] = heap[c];
+            }
+            heap[k] = item;
+          }
+          return top[1];
+        };
+        while (heap.length && cost.size < 150000) {
+          const k = pop();
+          if (k === b) break;
+          const i = q[k * 4],
+            j = q[k * 4 + 1],
+            all = [];
+          let open = 0;
+          for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const c = cell(i + u, j + v, height[k]);
+            if (c >= 0) all.push(c), open++;
+          }
+          for (const c of all) {
+            const sum = cost.get(k) + 1 + (4 - open) * 0.6; // not brushing the walls
+            if (sum >= (cost.get(c) ?? Infinity)) continue;
+            cost.set(c, sum);
+            back.set(c, k);
+            push([sum + (Math.abs(x + (q[c * 4] + 0.5) * d - bx) + Math.abs(y + (q[c * 4 + 1] + 0.5) * d - by)) / d, c]);
+          }
+        }
+        if (!back.has(b)) return null;
+        const list = [b];
+        while (list[0] !== a) list.unshift(back.get(list[0]));
+        return list;
+      },
+    };
+  }).catch(() => leave());
   json.file("sombra.bin").then((bytes) => {
     if (closed) return;
     const hidden = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
@@ -529,8 +611,10 @@ export async function enter(base) {
     grid: { value: new THREE.Vector2() },
     unproject: { value: new THREE.Matrix4() },
     me: { value: new THREE.Vector3() },
-    ahead: { value: new THREE.Vector3() },
-    reach: { value: 0 },
+    lo: { value: Array.from({ length: SLOTS * BOXES }, () => new THREE.Vector3()) },
+    hi: { value: Array.from({ length: SLOTS * BOXES }, () => new THREE.Vector3()) },
+    from: { value: Array.from({ length: SLOTS }, () => new THREE.Vector3()) },
+    front: { value: Array.from({ length: SLOTS }, () => 0) },
     project: { value: new THREE.Matrix4() },
     eye: { value: new THREE.Vector3() },
     along: { value: new THREE.Vector3(0, 0, 1) },
@@ -602,28 +686,78 @@ export async function enter(base) {
         glints.frustumCulled = false;
         mist.add(glints);
       }
-      if (!k && !phone) rise(1);
     }).catch(() => {});
   }
+  let more = !phone; // the second half of the cloud, if this machine is up to it
   const screen = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
-    new THREE.ShaderMaterial({ depthTest: false, uniforms: U, defines: { STEPS: phone ? 9 : 20, PANE: `(${PANE})` }, vertexShader: "void main(){gl_Position=vec4(position.xy,0.,1.);}", fragmentShader: READING }),
+    new THREE.ShaderMaterial({ depthTest: false, uniforms: U, defines: { STEPS: phone ? 9 : 20 }, vertexShader: "void main(){gl_Position=vec4(position.xy,0.,1.);}", fragmentShader: READING }),
   );
   const paper = new THREE.Scene().add(screen),
     flat = new THREE.Camera();
 
+  /* A ring of light on the floor: where a press would lead. */
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.2, 0.25, 48).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.15, 0.6), transparent: true, opacity: 0, depthWrite: false, fog: false }),
+  );
+  ring.renderOrder = 9;
+  scene.add(ring);
+  /* What the camera sees at a point of the screen, as a distance: read back from the picture, without waiting for it. */
+  const probe = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }),
+    probed = new Uint8Array(4),
+    asks = { depths: U.depths, spot: { value: new THREE.Vector2() } };
+  const probeScene = new THREE.Scene().add(
+    new THREE.Mesh(
+      screen.geometry,
+      new THREE.ShaderMaterial({
+        depthTest: false,
+        uniforms: asks,
+        vertexShader: "void main(){gl_Position=vec4(position.xy,0.,1.);}",
+        fragmentShader:
+          "uniform sampler2D depths;uniform vec2 spot;void main(){vec4 e=fract(texture2D(depths,spot).r*vec4(1.,255.,65025.,16581375.));e-=e.yzww*vec4(1./255.,1./255.,1./255.,0.);gl_FragColor=e;}",
+      }),
+    ),
+  );
+  let probing = false;
+  /** The cell of the floor under a point of the screen, or -1. */
+  async function pick(event) {
+    if (probing || !floor || me.fly < 1) return -1;
+    probing = true;
+    const box = canvas.getBoundingClientRect(),
+      u = (event.clientX - box.left) / box.width,
+      v = 1 - (event.clientY - box.top) / box.height,
+      back = U.unproject.value.clone();
+    asks.spot.value.set(u, v);
+    renderer.setRenderTarget(probe);
+    renderer.render(probeScene, flat);
+    renderer.setRenderTarget(null);
+    await renderer.readRenderTargetPixelsAsync(probe, 0, 0, 1, 1, probed).catch(() => {});
+    probing = false;
+    const z = probed[0] / 255 + probed[1] / 65025 + probed[2] / 16581375 + probed[3] / 4228250625;
+    if (closed || z > 0.99999 || !z) return -1;
+    const p = new THREE.Vector3(u * 2 - 1, v * 2 - 1, z * 2 - 1).applyMatrix4(back);
+    // On the floor, there; on a wall, at its foot.
+    const flatly = floor.near(p.x, -p.z, p.y, 1.1, 0.5);
+    return flatly >= 0 ? flatly : floor.near(p.x, -p.z, p.y - 1.4, 2.6, 1.7);
+  }
+
   /* Who walks. */
-  const me = { fly: 0, land: 0, born: 0, part: 0, d: 0, speed: 0, turn: 0, tilt: 0, still: 0, open: 0, over: 0, time: 0 };
+  const START = json.floor.start;
+  const me = { fly: 0, land: 0, born: 0, room: -1, x: START[0], y: START[1], z: START[2], yaw: START[3], tilt: 0, vx: 0, vy: 0, spin: 0, dolly: 0, far: 0, ex: rooms.find((r) => r.id === "sur").ex, l: 0, day: 0, open: 0, time: 0, hurry: false };
   const keys = new Set();
   let held = null,
+    push = null, // the stick under the thumb: [aside, forwards]
+    route = null, // where it goes by itself
+    crossing = 0, // how far it has gone into another room
     closed = false,
     leaving = false,
-    shown = -1,
     frame = 0,
     last = 0,
     quality = 1,
     lens = 55,
-    slow = 0;
+    slow = 0,
+    fine = 0;
 
   function resize() {
     const w = wrap.clientWidth || innerWidth,
@@ -640,102 +774,149 @@ export async function enter(base) {
     camera.aspect = w / h;
     lens = w < h ? 68 : 55;
   }
-  /** +1 if it looks along the path, -1 if it has turned round. */
-  const heading = () => {
-    if (me.fly < 1) return 1;
-    const at = parts[me.part].track.read(me.d);
-    return Math.cos(at.yaw + me.turn - at.way) >= 0 ? 1 : -1;
-  };
+  /** Into a room: it is read from here outwards, and the others come undone. */
+  function into(i) {
+    if (me.room === i) return;
+    me.room = i;
+    const here = new THREE.Vector3(me.x, me.z + 0.6, -me.y);
+    for (const [k, room] of rooms.entries()) {
+      if (k !== i && !room.front) continue;
+      if (k === i && room.front) continue; // it had not gone yet
+      room.from.copy(here);
+      // Up to its farthest corner, and a little more for what comes late.
+      let far = 0;
+      for (const b of [0, 1])
+        if (room.lo[b]) far = Math.max(far, Math.hypot(...["x", "y", "z"].map((c) => Math.max(Math.abs(room.lo[b][c] - here[c]), Math.abs(room.hi[b][c] - here[c])) * (c === "y" ? 1 : 1))));
+      room.whole = Math.min(far, 70) * 1.5 + 6;
+      room.front = k === i ? 0.4 : Math.min(room.front, room.whole);
+    }
+    load(i);
+    for (const k of rooms[i].next) load(k);
+    if (rooms[i].name) said.textContent = rooms[i].name;
+    said.classList.toggle("is-quiet", !rooms[i].name);
+  }
+  /** One step, sliding along what is in the way. */
+  function step(dx, dy) {
+    const far = Math.hypot(dx, dy);
+    if (far < 1e-5) return 0;
+    const face = Math.atan2(dy, dx);
+    // Out of doors a ledge is no wall: one is lifted onto it, or set down from it.
+    const ledge = (up) => {
+      if (rooms[me.room]?.out)
+        for (const reach of [0.3, 0.55, 0.8]) {
+          const k = floor.at(me.x + (dx / far) * reach, me.y + (dy / far) * reach, me.ground + (up ? 1.25 : -1.25), 0.9);
+          if (k < 0) continue;
+          [me.x, me.y, me.ground] = floor.middle(k);
+          if (floor.room(k) !== me.room) into(floor.room(k));
+          return true;
+        }
+    };
+    for (const off of [0, 0.35, -0.35, 0.75, -0.75, 1.15, -1.15]) {
+      if (off === 0.35 && ledge(true)) return far;
+      const go = far * Math.cos(off),
+        x = me.x + Math.cos(face + off) * go,
+        y = me.y + Math.sin(face + off) * go,
+        k = floor.at(x, y, me.ground);
+      if (k < 0) continue;
+      me.x = x;
+      me.y = y;
+      me.ground = floor.middle(k)[2];
+      const r = floor.room(k);
+      if (r === me.room) crossing = 0;
+      else if ((crossing += go) > 0.35 || me.room < 0) (crossing = 0), into(r);
+      return go;
+    }
+    if (ledge(false)) return far;
+    return 0;
+  }
   function advance(dt) {
     me.time += dt;
-    const { track: path, group } = parts[me.part];
-    const above = !me.part && me.fly < 1;
-    if (!group && !above) return; // still on its way
-    if (mist.children.length) me.born = Math.min(1, me.born + dt / 3.4);
-    me.land += (smoothstep(me.fly, 0.88, 1) - me.land) * (1 - Math.exp(-1.5 * dt));
-    if (keys.size) {
-      const go = (keys.has("ArrowUp") || keys.has("w") ? 1 : 0) - (keys.has("ArrowDown") || keys.has("s") ? 1 : 0);
-      if (go) me.speed += (go * me.way * 3 - me.speed) * (1 - Math.exp(-3 * dt));
-      const look = (keys.has("ArrowRight") || keys.has("d") ? 1 : 0) - (keys.has("ArrowLeft") || keys.has("a") ? 1 : 0);
-      me.turn += look * 1.5 * dt;
-    }
-    if (held?.walking && performance.now() - held.t > 70) me.speed *= Math.exp(-9 * dt); // the finger has stopped
-    if (!held?.walking) {
-      if (!keys.size || Math.abs(me.speed) > 3.2) me.speed *= Math.exp(-1.5 * dt);
-      // It does not stay in the dark between two parts.
-      const toStart = me.d,
-        toEnd = path.length - me.d;
-      if (above) me.speed += me.fly > 0.72 ? (me.speed < -0.1 ? -1 : 1) * 2.4 * dt : 0;
-      else if (toEnd < 1.4 && me.part < parts.length - 1) me.speed += (me.speed < -0.1 ? -1 : 1) * 3.2 * dt;
-      else if (toStart < 1.4 && me.part) me.speed += (me.speed < -0.1 ? -1 : 1) * 3.2 * dt;
-    }
-    me.speed = clamp(me.speed, -5.5, 5.5);
-    // On a tight bend it slows down: nobody turns their head that fast.
-    let bend = 0.01;
-    for (const off of [-0.6, -0.3, 0, 0.3, 0.6]) bend = Math.max(bend, Math.abs(path.read(me.d + off + 0.15).yaw - path.read(me.d + off - 0.15).yaw) / 0.3);
-    if (above) {
-      // Coming down, or going back up; the ground waits until it is there.
-      me.fly += (me.speed * dt) / DESCENT;
-      if (!group) me.fly = Math.min(me.fly, 0.85);
-      if (me.fly > 1) me.fly = 1;
-      if (me.fly < 0) {
-        me.over += me.fly * DESCENT;
-        me.fly = 0;
-      }
-    } else me.d += Math.sign(me.speed) * Math.min(Math.abs(me.speed), 1.25 / bend) * dt;
-    if (me.d > path.length) {
-      if (me.part === parts.length - 1) {
-        me.over += me.d - path.length;
-        me.d = path.length;
-      } else if (parts[me.part + 1].group) {
-        me.part++;
-        me.d = 0;
-        me.turn = around(me.turn);
-      } else me.d = path.length;
-    } else if (me.d < 0) {
-      if (me.part) {
-        me.part--;
-        me.d = parts[me.part].track.length;
-      } else {
-        me.fly = Math.max(0, 1 + me.d / DESCENT);
-        me.d = 0;
-      }
-    }
-    // Walking on past the last room, or back out through the start, it all
-    // comes undone little by little; insisting leaves, stopping brings it back.
-    if (me.over * me.speed < 0) {
-      me.over += me.speed * dt;
-      me.d = me.over > 0 ? path.length : me.d;
-    }
-    if (Math.abs(me.speed) < 0.5) me.over *= Math.exp(-1.2 * dt);
-    if (Math.abs(me.over) > 3) leave();
-    const going = Math.abs(me.speed);
-    me.still += ((going < 0.12 ? 1 : 0) - me.still) * (1 - Math.exp(-(going < 0.12 ? 0.5 : 2.5) * dt));
-    // Walking, the gaze goes back to the path, whichever way it goes.
-    if (!held && going > 0.35 && !keys.has("ArrowLeft") && !keys.has("ArrowRight")) {
-      const rest = !above && Math.abs(around(me.turn)) > 2 ? Math.PI * Math.sign(around(me.turn)) : 0;
-      const pull = 1 - Math.exp(-0.32 * going * dt);
-      me.turn += (rest - around(me.turn)) * pull;
-      me.tilt += (0 - me.tilt) * pull;
-    }
-    if (me.d / path.length > 0.3) load(me.part + 1);
-    if (me.d / path.length < 0.5) load(me.part - 1);
     me.open += ((leaving ? 0 : 1) - me.open) * (1 - Math.exp(-(leaving ? 4 : 1.1) * dt));
+    if (mist.children.length) me.born = Math.min(1, me.born + dt / 2.2);
+    const start = rooms.find((r) => r.id === "sur");
+    if (me.fly < 1) {
+      // It comes down by itself, once it has been seen whole; a press makes haste.
+      if (me.born > (me.hurry ? 0.3 : 0.92)) me.fly += (dt / DESCENT) * (me.hurry ? 2.2 : 1);
+      if (!start.group || !floor) me.fly = Math.min(me.fly, 0.8); // the ground waits until it is there
+      if (me.fly > 0.84 && me.room < 0) (me.ground = me.z), into(rooms.indexOf(start));
+      if (me.fly >= 1) (me.fly = 1), wrap.classList.add("is-down");
+    } else {
+      const has = (...all) => (all.some((k) => keys.has(k)) ? 1 : 0);
+      let go = has("w", "ArrowUp") - has("s", "ArrowDown"),
+        side = has("d") - has("a");
+      const look = has("ArrowRight", "e") - has("ArrowLeft", "q"),
+        run = keys.has("Shift") ? 2.1 : 1;
+      if (push) [side, go] = push;
+      if (go || side || look) route = null;
+      me.spin += (look * 1.5 - me.spin) * (1 - Math.exp(-9 * dt));
+      me.yaw += me.spin * dt;
+      const size = Math.max(1, Math.hypot(go, side)),
+        s = Math.sin(me.yaw),
+        c = Math.cos(me.yaw);
+      let vx = ((s * go + c * side) / size) * PACE * run,
+        vy = ((c * go - s * side) / size) * PACE * run;
+      // The wheel: some steps forwards or back, and no more.
+      me.dolly *= Math.exp(-4 * dt);
+      vx += s * me.dolly;
+      vy += c * me.dolly;
+      if (route) {
+        // Towards the farthest place that can be reached straight.
+        let aim = Math.min(route.length - 1, 24);
+        while (aim > 0 && !floor.straight(me.x, me.y, me.ground, route[aim])) aim--;
+        if (aim) route = Object.assign(route.slice(aim), { time: route.time, looked: route.looked, stuck: route.stuck });
+        const [tx, ty] = floor.middle(route[0]),
+          left = Math.hypot(tx - me.x, ty - me.y);
+        route.time ??= route.length * 0.2 + 8;
+        if ((route.length < 2 && left < 0.2) || (route.time -= dt) < 0) route = null;
+        else {
+          const pace = PACE * 1.25 * Math.min(1, (left + route.length * 0.2) / 0.9);
+          vx = ((tx - me.x) / left) * pace;
+          vy = ((ty - me.y) / left) * pace;
+          // It looks where it goes, unless whoever walks is looking elsewhere.
+          if (!held && !route.looked) me.yaw += around(Math.atan2(vx, vy) - me.yaw) * (1 - Math.exp(-1.7 * dt)), (me.tilt *= Math.exp(-0.8 * dt));
+        }
+      }
+      const grip = 1 - Math.exp(-(vx || vy ? 7 : 9) * dt);
+      me.vx += (vx - me.vx) * grip;
+      me.vy += (vy - me.vy) * grip;
+      const fast = Math.hypot(me.vx, me.vy),
+        many = Math.ceil((fast * dt) / 0.12);
+      let went = 0;
+      for (let k = 0; k < many; k++) went += step((me.vx * dt) / many, (me.vy * dt) / many);
+      me.far += went;
+      if (route) {
+        // Caught on a corner: to the middle of where it is, and on from there.
+        route.stuck = went < 0.3 * PACE * dt ? (route.stuck ?? 0) + dt : 0;
+        if (route.stuck > 0.4) {
+          const here = floor.at(me.x, me.y, me.ground),
+            again = here >= 0 && floor.way(here, route.at(-1));
+          if (here >= 0) [me.x, me.y] = floor.middle(here);
+          route = again ? Object.assign(again, { time: route.time - 1, looked: route.looked }) : null;
+        }
+      }
+      if (went > 0.001) me.walked = (me.walked ?? 0) + dt;
+      if (me.walked > 2.5) hint.classList.add("is-gone");
+      const up = floor.height(me.x, me.y, me.ground) - me.z;
+      me.z += up * (1 - Math.exp(-(Math.abs(up) > 0.5 ? 3.5 : 9) * dt));
+    }
+    // What is solid spreads through the room; what was left behind comes undone.
+    rooms.forEach((room, i) => {
+      if (i === me.room) {
+        if (room.group && room.front < room.whole) room.front += (4 + room.front * 1.15) * dt;
+      } else if (room.front) room.front = Math.max(0, room.front - (3 + room.front * 1.3) * dt);
+    });
+    const now = rooms[me.room] ?? start,
+      ease = 1 - Math.exp(-1.6 * dt);
+    me.ex += (now.ex - me.ex) * ease;
+    me.l += (now.l - me.l) * ease;
+    me.day += ((now.id === "bodega" && now.front > 12 ? 1 : 0) - me.day) * ease;
   }
   function draw() {
-    const { track: path, group } = parts[me.part];
-    if (shown !== me.part && group) {
-      parts.forEach((p, i) => p.group && (p.group.visible = i === me.part));
-      shown = me.part;
-      said.textContent = PLACES[me.part];
-      renderer.shadowMap.needsUpdate = true;
-    }
-    const at = path.read(me.d);
-    const yaw = at.yaw + me.turn,
-      rise = Math.tan(clamp(at.pitch + me.tilt, -0.5, 0.62));
-    const sway = Math.min(1, Math.abs(me.speed) / 2);
-    camera.position.set(at.x, at.y + EYE + 0.018 * sway * Math.sin(me.d * 4.4), at.z);
-    const low = me.part ? 1 : me.fly,
+    const yaw = me.yaw,
+      rise = Math.tan(clamp(me.tilt, -0.75, 0.75));
+    const sway = Math.min(1, Math.hypot(me.vx, me.vy) / 2);
+    camera.position.set(me.x, me.z + EYE + 0.014 * sway * Math.sin(me.far * 4.4), -me.y);
+    const low = me.fly,
       flight = 1 - low;
     // It never leans: to look up, the lens slides up, as architects photograph,
     // and the verticals of the building stay vertical.
@@ -750,7 +931,7 @@ export async function enter(base) {
       // converges. On the way down it becomes the eye of someone standing.
       const e = low * low * (3 - 2 * low),
         wide = Math.max(88, 100 / camera.aspect),
-        down = clamp(lerp(0.66, 0, e) - me.tilt * flight, 0.05, 1.2) * smoothstep(flight, 0, 0.12);
+        down = clamp(lerp(0.66, 0, e), 0.05, 1.2) * smoothstep(flight, 0, 0.12);
       open = Math.exp(lerp(Math.log(0.05), Math.log(half), e));
       face = yaw + (0.74 + 0.07 * Math.sin(me.time * 0.16)) * (1 - e);
       const tall = Math.exp(lerp(Math.log(wide), Math.log(12 * half), e));
@@ -774,29 +955,38 @@ export async function enter(base) {
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     U.flight.value = smoothstep(flight, 0.04, 0.7);
     U.zoom.value = half / open;
-    U.born.value = me.born * (1 - smoothstep(Math.abs(Math.min(0, me.over)), 0, 3));
-    if (!me.part && group) group.visible = low > 0.85;
+    U.born.value = me.born * me.open;
     sky.position.copy(camera.position);
-    lamp.value = at.l;
-    // Between two parts everything is undone, and there is an instant of dark.
-    const first = me.part === 0,
-      final = me.part === parts.length - 1;
-    const near = Math.min(first ? 9 : me.d, final ? 9 : path.length - me.d);
-    const breath = 1 + 0.5 * me.still + 0.05 * Math.sin(me.time * 0.9) * me.still;
-    const ready = shown === me.part ? 1 : 0;
-    U.reach.value = Math.max(0.02, 1.4 * at.r * breath * (me.part ? 1 : me.land) * smoothstep(near, 0.4, 4.5) * me.open * ready * (1 - smoothstep(Math.abs(me.over), 0, 3)));
-    U.dark.value = smoothstep(near, 0, 1.1) * Math.min(1, me.open * 3);
-    U.exposure.value = at.ex;
-    U.day.value = daylight.value = me.part === WINERY ? 1 : 0;
-    U.time.value = me.time;
+    lamp.value = me.l;
+    // Only what is solid, or on its way, is drawn.
+    let slot = 0;
+    const order = [...rooms].sort((a, b) => (b === rooms[me.room]) - (a === rooms[me.room]) || b.front - a.front);
+    for (const room of order) {
+      const on = room.front > 0 && !!room.group && slot < SLOTS;
+      if (room.group) {
+        if (on && !room.seen) renderer.shadowMap.needsUpdate = room.seen = true;
+        room.group.visible = on;
+      }
+      if (!on) continue;
+      U.from.value[slot].copy(room.from);
+      U.front.value[slot] = (room.front >= room.whole ? 1e4 : room.front) * (leaving ? 0.002 + me.open * 0.01 : 1);
+      for (let b = 0; b < BOXES; b++) {
+        U.lo.value[slot * BOXES + b].copy(room.lo[b] ?? NOWHERE);
+        U.hi.value[slot * BOXES + b].copy(room.hi[b] ?? NOWHERE);
+      }
+      slot++;
+    }
+    for (; slot < SLOTS; slot++) U.front.value[slot] = 0;
+    U.dark.value = Math.min(1, me.open * 3);
+    U.exposure.value = me.ex;
+    U.day.value = daylight.value = me.day;
+    U.time.value = time.value = me.time;
     U.unproject.value.copy(camera.projectionMatrixInverse).premultiply(camera.matrixWorld);
     U.project.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     U.eye.value.copy(camera.position);
     U.me.value.copy(camera.position);
-    if (Math.abs(Math.sin(at.way)) > 0.8) U.along.value.set(1, 0, 0);
-    else if (Math.abs(Math.sin(at.way)) < 0.6) U.along.value.set(0, 0, 1);
     U.me.value.y -= 1.2;
-    U.ahead.value.set(Math.sin(face), 0, -Math.cos(face));
+    U.along.value.set(+(rooms[me.room]?.axis === "x"), 0, +(rooms[me.room]?.axis !== "x"));
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(veil);
@@ -811,10 +1001,12 @@ export async function enter(base) {
     // If it does not keep up, fewer points rather than fewer frames.
     slow = lerp(slow, now - last > 30 && now - last < 400 ? 1 : 0, 0.03);
     if (slow > 0.6 && quality > 0.3) {
+      if (mist.children.length > 2) mist.children.at(-1).visible = false;
       quality *= 0.72;
       slow = 0;
       resize();
     }
+    if (more && me.fly === 1 && (fine += slow < 0.05 ? dt : -dt) > 5) (more = false), rise(1);
     last = now;
     advance(dt);
     draw();
@@ -822,56 +1014,95 @@ export async function enter(base) {
   }
 
   /* Hands. */
-  me.way = 1;
   const listen = new AbortController(),
     on = (target_, type, act, options) => target_.addEventListener(type, act, { signal: listen.signal, ...options });
-  const begun = () => hint.classList.add("is-gone");
   on(wrap, "wheel", (event) => {
     event.preventDefault();
-    if (Math.abs(me.speed) < 0.4) me.way = heading();
-    const step = event.deltaMode ? event.deltaY * 32 : event.deltaY;
-    me.speed += clamp(step, -140, 140) * 0.012 * me.way;
-    me.turn += clamp(event.deltaX, -60, 60) * 0.002;
-    begun();
+    const by = event.deltaMode ? event.deltaY * 32 : event.deltaY;
+    if (me.fly < 1) return void (me.hurry = true);
+    route = null;
+    me.dolly = clamp(me.dolly - clamp(by, -120, 120) * 0.02, -5, 5);
+    me.spin += clamp(event.deltaX, -60, 60) * 0.006;
   }, { passive: false });
-  on(canvas, "pointerdown", (event) => {
-    if (held || event.button) return;
-    canvas.setPointerCapture(event.pointerId);
-    const touch = event.pointerType !== "mouse";
-    held = { id: event.pointerId, x: event.clientX, y: event.clientY, t: event.timeStamp, touch, far: 0 };
-    if (touch) {
-      me.speed *= 0.3;
-      me.way = heading();
+  on(wrap, "contextmenu", (event) => event.preventDefault());
+  /** Goes by itself to where it was pressed. */
+  async function go(event) {
+    const to = await pick(event);
+    if (to < 0) return;
+    const here = floor.at(me.x, me.y, me.ground);
+    route = here >= 0 ? floor.way(here, to) : null;
+    if (route) mark(to, 1);
+  }
+  function mark(cell, light) {
+    if (cell >= 0) {
+      const [x, y, z] = floor.middle(cell);
+      ring.position.set(x, z + 0.05, -y);
     }
-    canvas.classList.add("is-held");
+    ring.material.opacity = cell < 0 ? 0 : light;
+  }
+  let over = 0;
+  on(canvas, "pointerdown", (event) => {
+    canvas.focus({ preventScroll: true });
+    if (me.fly < 1) return void (me.hurry = true);
+    const touch = event.pointerType !== "mouse",
+      box = canvas.getBoundingClientRect(),
+      x = event.clientX - box.left,
+      y = event.clientY - box.top;
+    canvas.setPointerCapture(event.pointerId);
+    // The left thumb walks; anywhere else, one looks.
+    if (touch && !push && x < 170 && y > box.height - 190) {
+      push = [0, 0];
+      push.id = event.pointerId;
+      push.at = [event.clientX, event.clientY];
+      Object.assign(stick.style, { left: `${x}px`, top: `${y}px`, bottom: "auto" });
+      return stick.classList.add("is-held");
+    }
+    if (held) return;
+    held = { id: event.pointerId, x: event.clientX, y: event.clientY, t: event.timeStamp, touch, far: 0, button: event.button };
   });
   on(canvas, "pointermove", (event) => {
-    if (event.pointerId !== held?.id) return;
-    const dx = event.clientX - held.x,
-      dy = event.clientY - held.y,
-      dt = Math.max((event.timeStamp - held.t) / 1000, 0.004);
-    if (held.touch) {
-      // A finger walks upwards and looks sideways: whichever it began with.
-      held.far += Math.hypot(dx, dy);
-      held.upright = (held.upright ?? 0) + Math.abs(dy) - Math.abs(dx);
-      if (held.far > 8) {
-        held.walking = held.upright > 0;
-        if (held.walking) {
-          const step = -dy * 0.014 * me.way;
-          me.speed = lerp(me.speed, clamp(step / dt, -5.5, 5.5), 0.35);
-        } else me.turn -= dx * 0.005;
-        begun();
-      }
-    } else {
-      me.turn -= dx * 0.0032;
-      me.tilt = clamp(me.tilt + dy * 0.0026, -0.62, 0.62);
+    if (event.pointerId === push?.id) {
+      const dx = event.clientX - push.at[0],
+        dy = event.clientY - push.at[1],
+        k = Math.min(1, Math.hypot(dx, dy) / 46) / (Math.hypot(dx, dy) || 1);
+      [push[0], push[1]] = [dx * k, -dy * k];
+      stick.firstElementChild.style.transform = `translate(${dx * k * 34}px, ${dy * k * 34}px)`;
+      return;
     }
-    Object.assign(held, { x: event.clientX, y: event.clientY, t: event.timeStamp });
+    if (event.pointerId !== held?.id) {
+      if (event.pointerType === "mouse" && !held && !route && event.timeStamp - over > 90) {
+        over = event.timeStamp;
+        pick(event).then((cell) => !held && !route && !closed && mark(cell, 0.45));
+      }
+      return;
+    }
+    const dx = event.clientX - held.x,
+      dy = event.clientY - held.y;
+    held.far += Math.hypot(dx, dy);
+    if (held.far > 6) {
+      canvas.classList.add("is-held");
+      if (!route) mark(-1);
+      if (route) route.looked = true;
+      // The mouse takes the gaze with it; a finger drags the space.
+      const way = held.touch ? -1.5 : 1;
+      me.yaw += dx * 0.0034 * way;
+      me.tilt = clamp(me.tilt - dy * 0.003 * way, -0.75, 0.75);
+    }
+    Object.assign(held, { x: event.clientX, y: event.clientY });
   });
   const drop = (event) => {
+    if (event.pointerId === push?.id) {
+      push = null;
+      stick.classList.remove("is-held");
+      stick.removeAttribute("style");
+      stick.firstElementChild.removeAttribute("style");
+      return;
+    }
     if (event.pointerId !== held?.id) return;
+    const pressed = event.type === "pointerup" && held.far <= 6 && !held.button && event.timeStamp - held.t < 600;
     held = null;
     canvas.classList.remove("is-held");
+    if (pressed) go(event);
   };
   on(canvas, "pointerup", drop);
   on(canvas, "pointercancel", drop);
@@ -881,13 +1112,12 @@ export async function enter(base) {
       event.stopImmediatePropagation();
       return leave();
     }
-    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (event.key === "Tab") return event.preventDefault(); // nothing else here to go to
-    if (!/^(Arrow(Up|Down|Left|Right)|[wasd])$/.test(key) || event.metaKey || event.ctrlKey) return;
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    if (!/^(Arrow(Up|Down|Left|Right)|Shift|[wasdqe])$/.test(key) || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
-    if (!keys.size && Math.abs(me.speed) < 0.4) me.way = heading();
+    if (me.fly < 1) me.hurry = true;
     keys.add(key);
-    begun();
   }, { capture: true });
   on(window, "keyup", (event) => keys.delete(event.key.length === 1 ? event.key.toLowerCase() : event.key));
   on(window, "blur", () => keys.clear());
@@ -925,6 +1155,7 @@ export async function enter(base) {
     screen.material.dispose();
     target.dispose();
     veil.dispose();
+    probe.dispose();
     mistLook.dispose();
     glintLook.dispose();
     mist.traverse((o) => o.geometry?.dispose());
@@ -942,7 +1173,7 @@ export async function enter(base) {
   }
 
   rise(0);
-  load(0);
+  load(rooms.findIndex((r) => r.id === "sur"));
   const behind = [...document.body.children].filter((other) => !other.inert);
   for (const other of behind) other.inert = true;
   document.body.append(wrap);
@@ -951,6 +1182,6 @@ export async function enter(base) {
   canvas.focus({ preventScroll: true });
   setTimeout(() => wrap.classList.add("is-in"), 60);
   frame = requestAnimationFrame(tick);
-  if (new URLSearchParams(location.search).has("debug")) window.__walk = { mist, me, parts, advance, draw, load, leave, U, renderer, camera, canvas, resize };
+  if (new URLSearchParams(location.search).has("debug")) window.__walk = { mist, me, rooms, into, step, advance, draw, load, leave, U, renderer, camera, canvas, resize, keys, ring, get floor() { return floor; }, get route() { return route; }, goto: (way) => (route = way) };
   return left;
 }

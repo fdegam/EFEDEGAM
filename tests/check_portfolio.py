@@ -238,17 +238,27 @@ class PortfolioChecks(unittest.TestCase):
         box = self.page.locator('.bottle').bounding_box()
         self.page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] * 0.3)
         expect(self.page.get_by_role('dialog', name='Paseo por el monasterio')).to_be_visible(timeout=60000)
-        self.page.wait_for_function('__walk.parts[0].group', timeout=90000)
+        self.page.wait_for_function("__walk.floor && __walk.rooms.find(r => r.id === 'sur').group", timeout=90000)
         expect(self.page.locator('main')).to_have_js_property('inert', True)
         # The hands of whoever walks, and the clock by hand: the frames here are slow.
-        walk = lambda key, seconds: self.page.evaluate("""([key, seconds]) => { const w = __walk, send = (type) => dispatchEvent(new KeyboardEvent(type, { key, cancelable: true }));
-            send('keydown'); for (let t = 0; t < seconds; t += 1 / 60) w.advance(1 / 60); send('keyup'); return w.me.d; }""", [key, seconds])
-        # First it comes down from the air, where the whole monastery is seen in points.
-        self.assertEqual(self.page.evaluate('__walk.me.fly'), 0)
-        there = walk('ArrowUp', 11)
-        self.assertEqual(self.page.evaluate('__walk.me.fly'), 1)
-        self.assertGreater(there, 5)
-        self.assertLess(walk('ArrowDown', 2), there - 2)
+        walk = lambda keys, seconds: self.page.evaluate("""([keys, seconds]) => { const w = __walk, send = (type) => keys.forEach((key) => dispatchEvent(new KeyboardEvent(type, { key, cancelable: true })));
+            send('keydown'); for (let t = 0; t < seconds; t += 1 / 30) w.advance(1 / 30); send('keyup');
+            return { fly: w.me.fly, x: w.me.x, y: w.me.y, room: w.rooms[w.me.room]?.id }; }""", [keys, seconds])
+        # First it comes down from the air by itself, with no key held.
+        self.assertEqual(walk([], 12)['fly'], 1)
+        start = walk([], 1)
+        self.assertEqual(start['room'], 'sur')
+        # In through the door with W, and back out with S; from one room to another.
+        there = walk(['w'], 8)
+        self.assertGreater(there['y'], start['y'] + 5)
+        self.assertNotEqual(there['room'], 'sur')
+        self.assertLess(walk(['s'], 2)['y'], there['y'] - 2)
+        side = walk([], 1)
+        self.assertNotEqual(round(walk(['d'], 1)['x'], 1), round(side['x'], 1))
+        # The wheel never leaves: only Escape does.
+        self.page.evaluate("for (let i = 0; i < 200; i++) __walk.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))")
+        walk([], 2)
+        expect(self.page.locator('.walk')).to_have_count(1)
         self.page.keyboard.press('Escape')
         expect(self.page.locator('.walk')).to_have_count(0, timeout=60000)
         self.page.wait_for_function('__bottle.state.dive === 0', timeout=60000)

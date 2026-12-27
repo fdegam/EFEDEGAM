@@ -113,6 +113,7 @@ figure {
 .rows a {
   display: grid;
   grid-template-columns: 34px 1fr auto;
+  gap: 0 12px;
   align-items: baseline;
   padding: 17px 0;
   border-bottom: 1px solid var(--line);
@@ -286,7 +287,7 @@ article .stage {
 }
 .stage-box {
   position: relative;
-  height: calc(100svh - 150px);
+  height: calc(100svh - 118px);
   min-height: 440px;
 }
 .stage-box img {
@@ -327,22 +328,27 @@ article .stage {
     opacity 0.5s,
     visibility 0s 0.5s;
 }
-/* What pressing the bottle does; only shown where it can be done. */
+/* What pressing the bottle does; over it, and only where it can be done. */
 .stage-walk {
+  position: absolute;
+  inset: 10px var(--edge) auto;
+  z-index: 1;
   margin: 0;
-  padding: 6px var(--edge) 2px;
+  font-size: 13px;
+  line-height: 1.4;
   text-align: center;
-  text-wrap: balance;
+  color: var(--soft);
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+.stage:has(.is-near) .stage-walk {
+  opacity: 0;
 }
 .stage-walk strong {
   display: block;
-  font-size: clamp(19px, 2vw, 25px);
+  font-size: 15px;
   font-weight: 500;
-  line-height: 1.25;
-}
-.stage-walk span {
-  font-size: 14px;
-  color: var(--soft);
+  color: inherit;
 }
 .stage-hint {
   padding: 10px var(--edge) 0;
@@ -474,12 +480,62 @@ article .stage {
   opacity: 0;
   transition: opacity 1.2s;
 }
+.walk-hint span + span::before {
+  content: "·";
+  margin: 0 0.7em;
+  opacity: 0.6;
+}
+.walk-hint kbd {
+  font: inherit;
+  letter-spacing: 0.12em;
+}
+/* The name of the room one has just come into. */
 .walk-place {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+  inset: max(26px, env(safe-area-inset-top)) var(--edge) auto;
+  margin: 0;
+  font-size: 14px;
+  text-align: center;
+  color: #f3dfbd;
+  text-shadow: 0 0 10px #000, 0 0 3px #000;
+  pointer-events: none;
+  transition: opacity 0.8s;
+}
+.walk-place.is-quiet {
+  opacity: 0;
+}
+/* Under the left thumb, on a phone: it walks. */
+.walk-stick {
+  position: absolute;
+  left: 84px;
+  bottom: max(150px, calc(env(safe-area-inset-bottom) + 130px));
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s;
+}
+.walk-stick::before,
+.walk-stick b {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+}
+.walk-stick::before {
+  inset: -46px;
+  border: 1px solid #f3dfbd;
+  opacity: 0.45;
+}
+.walk-stick b {
+  inset: -17px;
+  background: #f3dfbd;
+  opacity: 0.4;
+}
+.walk.is-down .walk-stick {
+  opacity: 0.6;
+}
+.walk.is-down .walk-stick.is-held {
+  opacity: 1;
 }
 .look {
   display: block;
@@ -584,7 +640,15 @@ figcaption {
     margin-top: 6px;
   }
   .rows a {
+    grid-template-columns: 24px 1fr auto;
     padding: 15px 0;
+  }
+  .row-title {
+    white-space: nowrap;
+  }
+  .row-category {
+    font-size: 12px;
+    text-align: right;
   }
   .top {
     padding: 14px 20px;

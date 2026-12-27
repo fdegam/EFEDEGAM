@@ -2,7 +2,7 @@
 
 La sala 3D es la entrada de la web. Se carga directamente desde `index.html`, sin portada ni menú de acceso. Los proyectos tienen además **un enlace propio para enviar**, `portfolio/`: el mismo cajón 023, ya abierto, con la lista al lado. Usa el espacio aportado en Blender, su cámara de referencia y **la luz calculada por Cycles**, horneada en texturas.
 
-Al entrar, una secuencia cinematográfica recorre la sala: espacio, EFEDEGAM, aceleración y frenazo frente al archivo. Los 156 cajones se abren y se cierran. El cajón «Proyectos 023» contiene una carpeta por proyecto real: al pulsarla sale del cajón, se abre y su hoja blanca se convierte en la página del proyecto; otros cinco cajones tienen nombre (El vacío 099, Plantimanía, Película analógica, Teléfono, Acervo). Plantimanía suelta una enredadera dibujada a línea que invade la sala y lleva a la web de Plantimanía; Acervo revienta en hojas arrancadas de un libro, hace temblar todo el archivo y lleva a la biblioteca; los demás tienen su contenido pendiente.
+Al entrar, una secuencia cinematográfica recorre la sala: espacio, EFEDEGAM, aceleración y frenazo frente al archivo. Los 156 cajones se abren y se cierran. El cajón «Proyectos 023» contiene una carpeta por proyecto real y ninguna de relleno: al pulsarla sale del cajón, se abre y su hoja blanca se convierte en la página del proyecto; otros cinco cajones tienen nombre (El vacío 099, Plantimanía, Película analógica, Teléfono, Acervo). Plantimanía suelta una enredadera dibujada a línea que invade la sala y lleva a la web de Plantimanía; Acervo revienta en hojas arrancadas de un libro, hace temblar todo el archivo y lleva a la biblioteca; los demás tienen su contenido pendiente.
 
 ## Desarrollo local
 
@@ -20,7 +20,8 @@ Abre la raíz del servidor en el navegador. Los módulos JavaScript requieren HT
 - La tecla «Ctrl» de la esquina superior izquierda (o la tecla Ctrl del teclado, pulsada sola) apaga y enciende las luces.
 - Escape, un clic o un arrastre terminan la secuencia inicial. Con movimiento reducido no se reproduce.
 - Pulsa cualquier cajón para abrirlo o cerrarlo. Los cajones con etiqueta acercan la cámara y muestran un panel.
-- Pulsa un cajón con nombre para acercarte: vibra para indicar que se puede abrir. Púlsalo otra vez para abrirlo y otra para cerrarlo; al cerrarse, la cámara vuelve a donde estabas. En el 023, pulsa una carpeta para ir a su proyecto; «Proyectos» o Escape la devuelven al cajón.
+- Pulsa un cajón con nombre para acercarte: vibra para indicar que se puede abrir. Púlsalo otra vez para abrirlo y otra para cerrarlo; al cerrarse, la cámara vuelve a donde estabas. El 023 se abre a la primera, también a través de la figura de luz, y hasta que se abre se agita solo de vez en cuando; pulsa una carpeta para ir a su proyecto; «Proyectos» o Escape la devuelven al cajón.
+- En el paseo por el monasterio se anda libremente con W A S D o las flechas (Mayúsculas, más deprisa), se mira arrastrando y se va a un punto pulsando el suelo; en el móvil, con el mando del pulgar. Solo se sale con Escape o con la flecha del navegador.
 - No hay botones ni tarjetas de ayuda a la vista. Con el teclado (Tab) aparecen los de «Vista inicial», «Ir a proyectos», «Volver a explorar» y los del cajón. Escape permite volver a explorar.
 
 Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista sobre la imagen estática de la sala. La lista, `portfolio/` y las páginas de los proyectos también funcionan sin JavaScript.
@@ -38,7 +39,7 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 | `scripts/portfolio/bottle.js`       | Botella de «de Piedra y miel» en 3D: girar, inclinar, entrar |
 | `scripts/portfolio/bottle-points.js` | La nube de puntos que forma la botella                     |
 | `scripts/portfolio/panels.js`       | Paneles que salen alrededor de la botella, y su movimiento  |
-| `scripts/portfolio/walk.js`        | Paseo por el monasterio: se entra pulsando la botella   |
+| `scripts/portfolio/walk.js`        | Paseo libre por el monasterio, sala a sala; se entra pulsando la botella |
 | `scripts/portfolio/walk-materials.js` | Piedra, madera, hierba y lo demás del paseo, sin imágenes   |
 | `scripts/space/archive.js`          | Archivo compartido por la sala y el portfolio: luz y cajones |
 | `scripts/space/folders.js`          | Carpetas del cajón 023 y su animación                       |
@@ -74,7 +75,7 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 | `tools/split_carpet_textures.py`    | Saca del GLB las texturas de la moqueta (modelo más ligero) |
 | `tools/build_portfolio.mjs`         | Escribe `portfolio/`, la lista de `index.html` y el mapa del sitio |
 | `tools/prepare_panels.py`           | Recorta los dibujos de las láminas (PDF o PNG) y los aligera |
-| `tools/walk/`                      | Quita del modelo lo que no se ve, saca su nube de puntos y lo comprime |
+| `tools/walk/`                      | Rehace las bóvedas de la iglesia, quita del modelo lo que no se ve, saca su nube de puntos y lo comprime por salas |
 | `tests/`                            | Comprobaciones de la entrada, acceso sin 3D e interacciones |
 
 `espacio.html` solo redirige a la raíz para mantener los enlaces anteriores. La portada, la sala CSS, los antiguos menús y sus recursos se han retirado; permanecen en el historial de Git.

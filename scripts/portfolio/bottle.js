@@ -3,11 +3,10 @@ import { ringOfPanels } from "./panels.js";
 import { pointsOf } from "./bottle-points.js";
 
 /**
- * The bottle of mead, raised from the project's own elevation: its outline,
- * the printed label at full size and the two inks of the photograph. The
- * glass bends what is behind it, and the mead inside keeps its volume: it
- * finds its level when the bottle is tilted, late and swaying. All of it is
- * seen as a cloud of points (bottle-points.js).
+ * The bottle of mead, raised from the project's own elevation: its outline
+ * and the printed label at full size, in points of light and ink like the
+ * Modulor (bottle-points.js). The mead inside keeps its volume: it finds its
+ * level when the bottle is tilted, late and swaying.
  * Drag to turn it, or by the neck to tilt it; press it to go through the cup on
  * its label into the monastery (walk.js) or, where that can't be, to come
  * close, and again to step back. A second later the project's panels come out from behind it
@@ -33,157 +32,6 @@ const FRONT = 0.05; // seen from slightly above
 // The sky in the nearer cup on the label.
 const SKY = { angle: (0.61 - 0.5) * LABEL.angle, y: LABEL.y + (0.5 - 0.52) * LABEL.height, height: LABEL.height * 0.09 };
 
-/** What surrounds the bottle: a bright wall behind, a tall window, and black. */
-const STUDIO = /* glsl */ `
-  uniform mat3 turn;
-  uniform float grain;
-  float band(float x, float a, float b, float s) { return smoothstep(a - s, a + s, x) * (1. - smoothstep(b - s, b + s, x)); }
-  float wall(vec3 d) {
-    float a = atan(d.x, -d.z), e = d.y;
-    float w = .90 * (1. - smoothstep(.04, .76, abs(a - .10))) + .07 * band(a, -.8, .8, .3);
-    return w * (1. - .45 * smoothstep(.0, .75, abs(e + .05))) + .15 * smoothstep(.25, .9, abs(e));
-  }
-  float window_(vec3 d, float y, float soft) {
-    float a = atan(d.x, d.z);
-    float up = d.y + y * .10;
-    float w = band(a, -1.72, -.78, soft) * band(up, -.26, .93, soft * 1.4) * (.92 + .08 * smoothstep(-.9, -1.6, a));
-    return w + .20 * band(a, 1.75, 2.25, soft * 1.6) * band(up, -.5, .8, .1);
-  }
-  float noise(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-  vec3 inks(float l) {
-    vec2 g = floor(gl_FragCoord.xy / grain);
-    l += (noise(g) + noise(g + 7.3) - 1.) * .085 * (.35 + smoothstep(0., .4, l));
-    return mix(vec3(.050, .048, .036), vec3(.905, .880, .800), clamp(l, 0., 1.));
-  }`;
-const VERTEX = /* glsl */ `
-  varying vec3 P;
-  varying vec3 N;
-  varying vec2 U;
-  void main() {
-    P = position; N = normal; U = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
-  }`;
-const GLASS = /* glsl */ `
-  varying vec3 P;
-  varying vec3 N;
-  uniform vec3 eye;       // the camera, seen from the bottle
-  uniform vec4 mead;      // the level of the mead: a plane, seen from the bottle
-  uniform vec3 ripple;    // height, phase, and how far it climbs when spun
-  uniform sampler2D outline;
-  uniform sampler2D label;
-  uniform vec3 paper;     // middle height, height, angle of the label
-  uniform vec2 ends;
-  ${STUDIO}
-  float radius(float y) { return texture2D(outline, vec2((y - ends.x) / (ends.y - ends.x), .5)).r; }
-  /** Along d until the glass on the other side. */
-  float across(vec3 p, vec3 d) {
-    float s = .04, last = 0.;
-    for (int i = 0; i < 56; i++) {
-      vec3 q = p + d * s;
-      float gap = radius(q.y) - length(q.xz);
-      if (gap < 0. || q.y < ends.x || q.y > ends.y) {
-        for (int k = 0; k < 9; k++) {
-          float m = (last + s) * .5;
-          q = p + d * m;
-          if (radius(q.y) < length(q.xz) || q.y < ends.x || q.y > ends.y) s = m; else last = m;
-        }
-        break;
-      }
-      last = s;
-      s += max(gap * .5, .028);
-    }
-    return s;
-  }
-  vec3 outward(vec3 q) {
-    float h = .012;
-    return normalize(vec3(q.xz / max(length(q.xz), .001), (radius(q.y - h) - radius(q.y + h)) / (2. * h)).xzy);
-  }
-  /** The back of the label, against the light. */
-  float behind(vec3 q) {
-    float a = atan(q.x, q.z) / paper.z + .5, y = (q.y - paper.x) / paper.y + .5;
-    if (a < 0. || a > 1. || y < 0. || y > 1.) return 0.;
-    return texture2D(label, vec2(a, y)).a;
-  }
-  void main() {
-    vec3 n = normalize(N), v = normalize(P - eye);
-    float c = max(-dot(v, n), 0.);
-    float fresnel = .04 + .96 * pow(1. - c, 5.);
-    vec3 flat_ = turn * P;
-    float level = dot(mead.xyz, P) - mead.w;
-    level -= ripple.x * (sin(flat_.x * 7. + ripple.y) + .6 * sin(flat_.z * 9. - ripple.y * 1.3)) + ripple.z * (dot(P.xz, P.xz) * 3.2 - .5);
-    float slope = dot(mead.xyz, v);
-    float l;
-    float rim = smoothstep(.05, .66, c); // the thickness of the glass, seen on edge
-    if (level > 0.) {
-      vec3 d = v;
-      float s = across(P, d);
-      float down = -level / slope;
-      if (slope < 0. && down < s) {
-        // From above, the surface of the mead.
-        vec3 up = turn * reflect(d, mead.xyz);
-        l = .05 + .30 * wall(vec3(up.x, up.y * .3, -abs(up.z)));
-      } else {
-        vec3 q = P + d * s;
-        l = (wall(turn * d) * .56 + .04) * smoothstep(.0, .6, abs(dot(d, outward(q))));
-      }
-      l *= rim;
-    } else {
-      vec3 d = refract(v, n, 1. / 1.38), p = P;
-      float s = across(p, d), way = s;
-      float up = dot(mead.xyz, d), t = -level / max(up, 1e-4);
-      if (up > 0. && t < s) {
-        // From below, the surface is a mirror.
-        p += d * t;
-        d = reflect(d, mead.xyz);
-        s = across(p - mead.xyz * .01, d);
-        way = t + s;
-      }
-      vec3 q = p + d * s, m = outward(q);
-      vec3 o = refract(d, -m, 1.38);
-      float through = dot(o, o) < .5 ? .02 : wall(turn * o);
-      through *= smoothstep(ends.x + .02, ends.x + .95, q.y) * .80 + .20; // the thick base
-      float back = behind(q);
-      through = mix(through, .20 + .16 * max((turn * m).x * -.6 + .5, 0.) + .10 * through, back);
-      l = through * exp(-.16 * way) * mix(.55, 1., rim);
-    }
-    l *= 1. - .62 * smoothstep(3.27, 3.36, P.y); // the thick mouth
-    // A dark line where the mead touches the glass.
-    l *= 1. - .92 * (1. - smoothstep(.012, .040, abs(level)));
-    l += .16 * rim * smoothstep(.035, .06, -level) * (1. - smoothstep(.06, .17, -level));
-    vec3 r = turn * reflect(v, n);
-    float shine = window_(r, P.y, .035);
-    l = mix(l, shine, clamp(shine * 1.1, 0., .9)) + fresnel * .10 * wall(vec3(r.x, r.y, -r.z));
-    gl_FragColor = vec4(inks(l), 1.);
-  }`;
-const METAL = /* glsl */ `
-  varying vec3 P;
-  varying vec3 N;
-  uniform vec3 eye;
-  ${STUDIO}
-  void main() {
-    vec3 n = normalize(N), v = normalize(P - eye);
-    vec3 r = turn * reflect(v, n), w = turn * n;
-    float l = .06 + 1.05 * window_(r, P.y - 1., .26) + .46 * smoothstep(.25, 1., r.y) + .26 * band(atan(r.x, r.z), .55, 1.25, .2) + .10 * max(w.z, 0.);
-    gl_FragColor = vec4(inks(l), 1.);
-  }`;
-const PAPER = /* glsl */ `
-  varying vec3 P;
-  varying vec3 N;
-  varying vec2 U;
-  uniform vec3 eye;
-  uniform sampler2D label;
-  ${STUDIO}
-  void main() {
-    vec4 ink = texture2D(label, U);
-    if (ink.a < .01) discard;
-    vec3 n = normalize(N), w = turn * n;
-    vec3 r = turn * reflect(normalize(P - eye), n);
-    // The printed colour stays as it is; light only falls away towards the edges.
-    float light = mix(.42, 1., smoothstep(-.25, .72, w.z)) * (1. - .16 * smoothstep(.15, .95, w.x));
-    float sheen = window_(r, P.y, .42) * .17;
-    gl_FragColor = vec4(mix(ink.rgb * light, vec3(1., .95, .87), sheen), ink.a);
-  }`;
-
 /** The outline as smooth points, base to mouth. */
 function smoothOutline() {
   const curve = new THREE.CatmullRomCurve3(
@@ -192,26 +40,6 @@ function smoothOutline() {
     "centripetal",
   );
   return curve.getPoints(620).map((p) => new THREE.Vector2(Math.max(p.x, 0), p.y)).reverse();
-}
-/** Radius for each height, for the shader. */
-function outlineTexture(points) {
-  const side = points.filter((p, i) => i === 0 || p.x > 0.7 || p.y > 0).sort((a, b) => a.y - b.y);
-  const size = 1024,
-    data = new Float32Array(size);
-  let k = 0;
-  for (let i = 0; i < size; i++) {
-    const y = BOTTOM + ((TOP - BOTTOM) * i) / (size - 1);
-    while (k < side.length - 2 && side[k + 1].y < y) k++;
-    const a = side[k],
-      b = side[k + 1];
-    data[i] = THREE.MathUtils.lerp(a.x, b.x, THREE.MathUtils.clamp((y - a.y) / (b.y - a.y || 1), 0, 1));
-  }
-  const half = new Uint16Array(size);
-  for (let i = 0; i < size; i++) half[i] = THREE.DataUtils.toHalfFloat(data[i]);
-  const texture = new THREE.DataTexture(half, size, 1, THREE.RedFormat, THREE.HalfFloatType);
-  texture.minFilter = texture.magFilter = THREE.LinearFilter;
-  texture.needsUpdate = true;
-  return texture;
 }
 /** A crown cap: twenty-one teeth. */
 function crownCap() {
@@ -287,42 +115,39 @@ export async function raise(figure) {
   const canvas = Object.assign(document.createElement("canvas"), { className: "bottle", tabIndex: 0 });
   canvas.setAttribute("role", "application");
   canvas.setAttribute("aria-label", `${figure.querySelector("img").alt} Flechas para girarla, Intro para acercarse.`);
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
   const label = await new THREE.TextureLoader().loadAsync(figure.dataset.bottle);
   label.anisotropy = renderer.capabilities.getMaxAnisotropy();
   // The figures go to the screen as printed: no conversion.
   label.colorSpace = THREE.NoColorSpace;
 
   const points = smoothOutline();
-  const shared = {
-    turn: { value: new THREE.Matrix3() },
-    eye: { value: new THREE.Vector3() },
-    grain: { value: 1 },
-    label: { value: label },
-  };
-  const material = (fragmentShader, uniforms = {}, options = {}) =>
-    new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms: { ...shared, ...uniforms }, ...options });
-  const mead = { value: new THREE.Vector4(0, 1, 0, MEAD) };
-  const ripple = { value: new THREE.Vector3() };
   const levelFor = levels(points);
-  const glass = new THREE.Mesh(
-    new THREE.LatheGeometry(points, 160),
-    material(GLASS, {
-      mead,
-      ripple,
-      outline: { value: outlineTexture(points) },
-      paper: { value: new THREE.Vector3(LABEL.y, LABEL.height, LABEL.angle) },
-      ends: { value: new THREE.Vector2(BOTTOM, TOP) },
-    }),
-  );
+  const bottle = new THREE.Group();
+  // The label is paper: it hides what is behind it, and only from the front.
   const paper = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.004, 1.004, LABEL.height, 48, 1, true, -LABEL.angle / 2, LABEL.angle),
-    material(PAPER, {}, { transparent: true }),
+    new THREE.CylinderGeometry(1.004, 1.004, LABEL.height, 48, 12, true, -LABEL.angle / 2, LABEL.angle),
+    new THREE.MeshBasicMaterial({ map: label, alphaTest: 0.5, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 40 }),
   );
   paper.geometry.translate(0, LABEL.y, 0);
-  const bottle = new THREE.Group();
-  const cap = new THREE.Mesh(crownCap(), material(METAL));
-  bottle.add(glass, cap, paper);
+  paper.renderOrder = 4;
+  bottle.add(paper);
+  // Under its points, the print itself: no gaps, and its letters are read.
+  const print = new THREE.Mesh(
+    paper.geometry,
+    new THREE.ShaderMaterial({
+      vertexShader: "varying vec2 U; varying float l; void main() { U = uv; l = .5 + .5 * dot(normalize(mat3(modelMatrix) * normal), normalize(vec3(-.62, .42, .66))); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+      fragmentShader: "varying vec2 U; varying float l; uniform sampler2D map; uniform float shown; void main() { vec4 c = texture2D(map, U); gl_FragColor = vec4(c.rgb * mix(.74, 1., l), c.a * shown); }",
+      uniforms: { map: { value: label }, shown: { value: reduced.matches ? 1 : 0 } },
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 40,
+    }),
+  );
+  print.renderOrder = 4.5;
+  bottle.add(print);
   const shadow = new THREE.Mesh(
     new THREE.PlaneGeometry(5, 3),
     new THREE.ShaderMaterial({
@@ -349,24 +174,24 @@ export async function raise(figure) {
   const ring = ringOfPanels(links, { reduced: () => reduced.matches, anisotropy: label.anisotropy });
   ring.changed = () => invalidate();
   const scene = new THREE.Scene();
-  // The bottle itself is drawn apart, and gives its colours to the points.
-  const apart = new THREE.Scene();
-  apart.add(bottle);
-  const truth = new THREE.WebGLRenderTarget(1, 1, { samples: 4 });
   const small = matchMedia("(pointer: coarse)").matches;
+  const onPaper = (p, room) => p.z > 0 && Math.abs(Math.atan2(p.x, p.z)) < LABEL.angle / 2 - room && Math.abs(p.y - LABEL.y) < LABEL.height / 2 - room;
   const cloud = pointsOf(
-    [
-      { geometry: glass.geometry, share: 0.5, skip: (p) => p.z > 0 && Math.abs(Math.atan2(p.x, p.z)) < LABEL.angle / 2 - 0.02 && Math.abs(p.y - LABEL.y) < LABEL.height / 2 - 0.02 },
-      { geometry: cap.geometry, share: 0.06 },
-      { geometry: paper.geometry, share: 0.44 },
-    ],
-    small ? 300000 : 600000,
+    {
+      glass: { geometry: new THREE.LatheGeometry(points, 160), skip: (p) => onPaper(p, 0.02) },
+      cap: { geometry: crownCap() },
+      label: { geometry: paper.geometry, texture: label, tall: LABEL.height },
+      // The mead fills the inside, up to its level.
+      mead: { inside: points.filter((p) => p.x > 0).map((p) => [p.y, p.x * 0.93]) },
+    },
+    small ? 0.5 : 1,
   );
-  cloud.uniforms.truth.value = truth.texture;
+  const { mead, ripple } = cloud.uniforms;
   cloud.uniforms.cup.value.set(SKY.angle, SKY.y, 1, 0);
   cloud.uniforms.come.value = reduced.matches ? 1 : 0;
   cloud.points.renderOrder = 5;
-  scene.add(shadow, cloud.points, ring.group);
+  bottle.add(cloud.points); // they turn with it
+  scene.add(shadow, bottle, ring.group);
   const camera = new THREE.PerspectiveCamera(20, 1, 0.5, 60);
 
   const state = { yaw: reduced.matches ? 0 : -1.25, pitch: FRONT, roll: 0, near: 0, focus: 0, dive: 0, slosh: [0, 0], swirl: 0, stir: 0 };
@@ -375,7 +200,8 @@ export async function raise(figure) {
   let walk = null, // where the walk is kept, if there is one
     away = false, // walking: here nothing moves
     diving = 0; // into the cup (1), out of it (-1)
-  let held = null,
+  let stirred = false, // the cursor is over it
+    held = null,
     settling = true, // turning by itself towards goal.yaw
     visible = false,
     angle = 0, // of the swirl
@@ -383,10 +209,9 @@ export async function raise(figure) {
     upright = false,
     lift = 0, // on a phone, the bottle makes room for the panels
     frame = 0,
-    last = 0,
-    drawn = ""; // how the bottle stood when it was last drawn whole
+    last = 0;
   const level = new THREE.Vector3(),
-    inverse = new THREE.Matrix3(),
+    turned = new THREE.Matrix3(),
     tan = Math.tan(THREE.MathUtils.degToRad(10));
 
   const seen = { roll: 0, pitch: FRONT }; // where the mead last saw the glass
@@ -397,10 +222,7 @@ export async function raise(figure) {
     const ratio = Math.min(devicePixelRatio, 2);
     renderer.setPixelRatio(ratio);
     renderer.setSize(width, height, false);
-    truth.setSize(Math.round(width * ratio), Math.round(height * ratio));
-    shared.grain.value = Math.max(1, ratio * 0.75);
-    cloud.uniforms.fine.value = 0.95 * ratio ** 0.75;
-    drawn = "";
+    cloud.uniforms.fine.value = ratio ** 0.75;
     camera.aspect = width / height;
     // Upright, the panels pass below the bottle; else, on both sides of it.
     upright = camera.aspect < 0.95;
@@ -411,7 +233,7 @@ export async function raise(figure) {
   }
   /** How much height is seen, and where its middle is. */
   function view() {
-    return upright ? { whole: 8.5 + 4.1 * lift, middle: -2.25 * lift } : { whole: 8.5, middle: 0 };
+    return upright ? { whole: 9.1 + 4.1 * lift, middle: 0.3 - 2.25 * lift } : { whole: 9.1, middle: 0.3 };
   }
   function invalidate() {
     if (!frame && visible && !away && !document.hidden && !document.querySelector("dialog[open]")) frame = requestAnimationFrame(draw);
@@ -474,26 +296,15 @@ export async function raise(figure) {
     camera.updateMatrixWorld();
     bottle.rotation.set(state.pitch, state.yaw, state.roll, "ZXY");
     bottle.updateMatrixWorld();
-    shared.turn.value.setFromMatrix4(bottle.matrixWorld);
-    shared.eye.value.copy(camera.position);
-    bottle.worldToLocal(shared.eye.value);
     level.set(state.slosh[0], 1, state.slosh[1]).normalize();
-    level.applyMatrix3(inverse.copy(shared.turn.value).transpose());
+    level.applyMatrix3(turned.setFromMatrix4(bottle.matrixWorld).transpose());
     mead.value.set(level.x, level.y, level.z, levelFor(level));
     ripple.value.set(state.stir * 0.022, phase, state.swirl * 0.16);
     shadow.material.uniforms.strength.value = 0.5 * Math.max(0, 1 - (Math.abs(state.pitch - FRONT) + Math.abs(state.roll)) * 1.1);
     ring.place(state.near);
-    const stands = [...bottle.matrixWorld.elements, ...mead.value.toArray(), ...ripple.value.toArray(), y, height].map((n) => n.toFixed(5)).join();
-    if (stands !== drawn) {
-      drawn = stands;
-      renderer.setRenderTarget(truth);
-      renderer.setClearColor(0x000000, 0);
-      renderer.render(apart, camera);
-      renderer.setRenderTarget(null);
-    }
-    cloud.points.matrixWorld.copy(bottle.matrixWorld);
-    cloud.uniforms.scale.value = (truth.height / 2) * camera.projectionMatrix.elements[5];
+    cloud.uniforms.scale.value = (canvas.height / 2) * camera.projectionMatrix.elements[5];
     cloud.uniforms.burst.value = THREE.MathUtils.smoothstep(state.dive, 0.45, 1);
+    paper.visible = print.visible = cloud.uniforms.come.value === 1 && !cloud.uniforms.burst.value;
     // Behind the points that open there is the dark where the walk begins.
     renderer.setClearColor(0x000000, THREE.MathUtils.smoothstep(state.dive, 0.5, 0.8));
     renderer.render(scene, camera);
@@ -519,11 +330,13 @@ export async function raise(figure) {
       Object.assign(speed, { yaw: 0, pitch: 0, roll: 0, slosh: [0, 0] });
     } else for (; dt > 0; dt -= 0.008) still = !advance(Math.min(dt, 0.008));
     // As the figure in the room, it is alive: it gathers, breathes and calls.
-    const { time, come, call } = cloud.uniforms;
+    const { time, come, call, hand } = cloud.uniforms;
     if (reduced.matches) Object.assign(come, { value: 1 }), (call.value = 0);
     else {
       time.value += passed;
+      hand.value.z += ((stirred ? 1 : 0) - hand.value.z) * (1 - Math.exp(-(stirred ? 7 : 1.6) * passed));
       come.value = Math.min(1, come.value + passed / 1.9);
+      if (come.value === 1) print.material.uniforms.shown.value += (1 - print.material.uniforms.shown.value) * (1 - Math.exp(-3 * passed));
       call.value += ((walk && come.value === 1 && !diving ? 1 : 0) - call.value) * (1 - Math.exp(-2 * passed));
       moving = true;
     }
@@ -609,6 +422,8 @@ export async function raise(figure) {
       canvas.classList.toggle("on-bottle", !!ours && canEnter());
       canvas.classList.toggle("on-panel", !!panel);
       ring.move.pause = !!panel;
+      stirred = !!ours;
+      cloud.uniforms.hand.value.set(spot.x, spot.y, cloud.uniforms.hand.value.z);
       return;
     }
     if (event.pointerId !== held?.id) return;
@@ -667,6 +482,7 @@ export async function raise(figure) {
     invalidate();
   }
   canvas.addEventListener("pointerup", (event) => release(event, false));
+  canvas.addEventListener("pointerleave", () => (stirred = false));
   canvas.addEventListener("pointercancel", (event) => release(event, true));
   canvas.addEventListener("keydown", (event) => {
     const turn = { ArrowLeft: -0.35, ArrowRight: 0.35 }[event.key];
@@ -721,6 +537,11 @@ export async function raise(figure) {
   resize();
   place();
   figure.classList.add("is-raised");
+  // The first room of the walk comes while the bottle is looked at, so that
+  // pressing it enters at once; on a phone, or with little data, on touching it.
+  const ahead = () => walk && canEnter() && import("./walk.js").then(({ prepare }) => prepare(walk)).catch(() => {});
+  if (navigator.connection?.saveData || matchMedia("(pointer: coarse)").matches) canvas.addEventListener("pointerdown", ahead, { once: true });
+  else setTimeout(() => (window.requestIdleCallback ?? setTimeout)(ahead), 2500);
   // It only opens, and is only spoken of, if the walk is there.
   const says = canvas.getAttribute("aria-label");
   function invite(on) {

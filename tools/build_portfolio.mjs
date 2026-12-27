@@ -136,7 +136,7 @@ function stage(project) {
   const at = `../../assets/projects/${project.slug}/`;
   return `
         <section class="stage" data-bottle="${at}${bottle.label}.webp"${bottle.walk ? ` data-walk="${at}${bottle.walk}"` : ""} aria-label="Botella y paneles">
-          <div class="stage-box">
+${bottle.walk ? `          <p class="stage-walk" hidden><strong>${escape(bottle.walkHint[1])}</strong> <span>${escape(bottle.walkHint[0])}</span></p>\n` : ""}          <div class="stage-box">
             <img src="${at}${bottle.file}.webp" width="${bottle.width}" height="${bottle.height}" alt="${escape(bottle.alt)}" fetchpriority="high" />
           </div>
           <ul class="panels">${panels
@@ -148,12 +148,7 @@ function stage(project) {
             )
             .join("")}
           </ul>
-${
-            bottle.walk
-              ? `          <p class="stage-walk" hidden><strong>${escape(bottle.walkHint[1])}</strong> <span>${escape(bottle.walkHint[0])}</span></p>
-`
-              : ""
-          }          <p class="stage-hint">${escape(bottle.hint)} <span class="stage-near">${escape(bottle.nearHint)}</span> ${escape(bottle.panelsHint)}</p>
+          <p class="stage-hint">${escape(bottle.hint)} <span class="stage-near">${escape(bottle.nearHint)}</span> ${escape(bottle.panelsHint)}</p>
         </section>`;
 }
 

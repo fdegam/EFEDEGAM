@@ -56,8 +56,7 @@ const clamp = THREE.MathUtils.clamp;
 
 export function ringOfPanels(links, { reduced, anisotropy }) {
   const group = new THREE.Group();
-  const sheet = new THREE.PlaneGeometry(RATIO, 1),
-    loader = new THREE.TextureLoader();
+  const sheet = new THREE.PlaneGeometry(RATIO, 1);
   const layout = { height: 5.5, y: 0, back: -4.2, radius: 12, half: 7, behind: true };
   const move = { at: 0, speed: 0, to: null, held: false, pause: false };
   let since = null, // seconds since they start to come out
@@ -83,13 +82,18 @@ export function ringOfPanels(links, { reduced, anisotropy }) {
     mesh.visible = false;
     group.add(mesh);
     const panel = { link, mesh, uniforms, i, ready: false, born: null };
-    loader.load(link.querySelector("img").currentSrc || link.querySelector("img").src, (map) => {
+    // The picture of the page itself: it is not asked for twice.
+    const image = link.querySelector("img");
+    image.loading = "eager";
+    image.decode().then(() => {
+      const map = new THREE.Texture(image);
       map.colorSpace = THREE.NoColorSpace;
       map.anisotropy = anisotropy;
+      map.needsUpdate = true;
       uniforms.map.value = map;
       panel.ready = true;
       api.changed();
-    });
+    }, () => {});
     return panel;
   });
 

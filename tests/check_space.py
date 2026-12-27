@@ -150,13 +150,11 @@ class SpaceChecks(unittest.TestCase):
         self.page.locator('#projectHotspot').focus()
         self.page.keyboard.press('Enter')
         expect(self.page.locator('#toggleDrawer')).to_be_focused()
-        closed = self.state()
-        self.assertTrue(closed['selected'])
-        self.assertLess(closed['camera']['position'][2], before['position'][2])
-        self.key('#toggleDrawer')
+        # One press is enough: it goes there and opens.
         opened = self.state()
+        self.assertTrue(opened['selected'])
         self.assertTrue(opened['isOpen'])
-        self.assertAlmostEqual(opened['drawerZ'] - closed['drawerZ'], .34, places=4)
+        self.assertLess(opened['camera']['position'][2], before['position'][2])
         # Each folder is a real project with a page of its own.
         for link in self.page.locator('#projectChoices a').all():
             self.assertRegex(link.get_attribute('href'), r'^portfolio/[a-z0-9-]+/$')
@@ -170,7 +168,6 @@ class SpaceChecks(unittest.TestCase):
         # Without motion: straight to the page, and straight back to the drawer.
         self.load()
         self.key('#focusProjects')
-        self.key('#toggleDrawer')
         self.key(self.page.locator('#projectChoices a').first)
         expect(self.page).to_have_url(re.compile(r'/portfolio/[a-z0-9-]+/$'))
         self.page.locator('#back').click()
@@ -210,12 +207,30 @@ class SpaceChecks(unittest.TestCase):
         self.wait_state('s.camera.position[2] !== ' + str(before[2]) + ' || s.camera.position[0] !== ' + str(before[0]))
         self.assertNotEqual(self.state()['camera']['position'], before)
         self.key('#focusProjects')
-        self.key('#toggleDrawer')
         expect(self.page.locator('#projectChoices a').last).to_be_attached()
         self.key('#backToExplore')
         # Nothing explains the room on screen: no buttons, no cards.
         self.page.touchscreen.tap(195, 690)
         expect(self.page.locator('.space-bottom')).to_have_css('opacity', '0')
+
+    def test_a_finger_opens_the_projects_through_the_figure(self):
+        # From the door the person of light stands before drawer 023: it must not take its press.
+        self.context.close()
+        self.context = self.browser.new_context(viewport={'width':390,'height':844}, has_touch=True, is_mobile=True, reduced_motion='reduce')
+        self.page = self.context.new_page()
+        self.page.on('pageerror', lambda e: self.errors.append(str(e)))
+        self.load('?debug')
+        at = self.page.evaluate("""() => { const e = __efedegam, d = e.drawers.find((d) => d.special?.kind === 'projects');
+            const v = d.node.getWorldPosition(new e.THREE.Vector3()); v.z += .03; v.project(e.camera);
+            return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }""")
+        self.page.touchscreen.tap(*at)
+        self.wait_state('s.isOpen && s.selected')
+        # Only folders of projects, all of them within reach of a finger.
+        for i in range(self.page.locator('#projectChoices a').count()):
+            x, y = self.page.evaluate('(i) => __efedegam.folderAt(i)', i)
+            self.assertTrue(10 < x < 380 and 60 < y < 800, (x, y))
+        self.page.touchscreen.tap(*self.page.evaluate('__efedegam.folderAt(0)'))
+        expect(self.page).to_have_url(re.compile(r'/portfolio/[a-z0-9-]+/$'))
 
     def test_floor_destination_and_physical_drawer_click(self):
         self.load()
@@ -228,11 +243,9 @@ class SpaceChecks(unittest.TestCase):
         self.page.locator('#roomCanvas').evaluate("canvas => {for(let i=0;i<14;i++)canvas.dispatchEvent(new WheelEvent('wheel',{deltaY:-1000,cancelable:true}));}")
         target = self.state()['drawerTarget']
         self.page.mouse.click(target['x'], target['y'])
-        self.assertTrue(self.state()['selected'])
-        # No card: pressing it again opens it, and once more closes it.
+        # One press opens it, and with no card; once more closes it.
+        self.wait_state('s.selected && s.isOpen')
         expect(self.page.locator('#drawerPanel')).to_have_css('opacity', '0')
-        self.press_drawer('C07_F06')
-        self.wait_state('s.isOpen')
         self.press_drawer('C07_F06')
         self.wait_state('!s.isOpen && !s.selected')
 
@@ -748,10 +761,7 @@ class SpaceChecks(unittest.TestCase):
         self.load()
         # Not with Enter: during the entrance that key skips it.
         self.page.locator('#focusProjects').evaluate('b => b.click()')
-        self.wait_state('Math.abs(s.camera.position[2] - 1.25) < .0005')
-        self.assertAlmostEqual(self.state()['camera']['position'][2], 1.25, places=3)
-        self.key('#toggleDrawer')
-        self.wait_state('!s.framePending')
+        self.wait_state('s.isOpen && !s.framePending')
         self.assertFalse(self.state()['framePending'], 'Idle scene must stop scheduling frames')
         self.page.keyboard.press('Escape')
         self.wait_state('!s.framePending')

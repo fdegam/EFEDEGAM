@@ -329,8 +329,15 @@ function setSelected(d) {
   invalidate();
 }
 /** The view into an open drawer: from above, to see and press its folders. */
+function above(d) {
+  const phone = innerWidth <= 760,
+    view = viewInto(d, config.drawerTravel, phone);
+  // On a phone, near enough to read the folders and press them.
+  if (phone) view.position.add(new THREE.Vector3(0, 0, -0.36).applyQuaternion(view.quaternion));
+  return view;
+}
 function lookInto(d) {
-  travelTo(viewInto(d, config.drawerTravel, innerWidth <= 760), 1100);
+  travelTo(above(d), 1100);
 }
 /** `keys`: it was reached with the keyboard, which goes on to its buttons. */
 function focusDrawer(d, { keys = true } = {}) {
@@ -362,7 +369,22 @@ function focusDrawer(d, { keys = true } = {}) {
     `Cajón «${d.special.name}» seleccionado. Púlsalo para ${isOpen(d) ? "cerrarlo" : "abrirlo"}.`,
   );
 }
-const focusProjects = () => focusDrawer(projectDrawer);
+/** The projects are what one comes for: a single press goes there and opens. */
+function focusProjects({ keys = true } = {}) {
+  focusDrawer(projectDrawer, { keys });
+  if (selected === projectDrawer && !isOpen(projectDrawer)) setSelectedDrawer(true);
+}
+let known = false; // the visitor has already opened it
+/** Until then it stirs now and then, without a sound: it is there to be opened. */
+function beckon() {
+  if (projectDrawer && isOpen(projectDrawer)) known = true;
+  if (known) return;
+  if (ready && !intro && !selected && !aboutOpen && !journey && !trembling && !taking && !document.hidden && !reduced.matches) {
+    trembling = { d: projectDrawer, start: performance.now() };
+    invalidate();
+  }
+  setTimeout(beckon, 5200);
+}
 function backToExplore({ restore = true } = {}) {
   if (!ready) return;
   callOff();
@@ -647,6 +669,19 @@ function boneUnder(ray) {
     d = ray.direction.clone().applyQuaternion(undo);
   return boneOnRay(o.toArray(), d.toArray());
 }
+/** Whether a point of the screen is on the front of drawer 023, never smaller than a fingertip. */
+function overProjects(x, y, { width, height }) {
+  projectDrawer.node.getWorldPosition(projected);
+  projected.z += 0.03;
+  const far = projected.distanceTo(camera.position);
+  projected.project(camera);
+  if (Math.abs(projected.z) > 1) return false;
+  const metre = height / (2 * far * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  return (
+    Math.abs(x - (projected.x * 0.5 + 0.5) * width) < Math.max(22, 0.27 * metre) &&
+    Math.abs(y - (0.5 - projected.y * 0.5) * height) < Math.max(18, 0.11 * metre)
+  );
+}
 function pick(clientX, clientY) {
   const bounds = canvas.getBoundingClientRect();
   pointer.set(
@@ -662,6 +697,9 @@ function pick(clientX, clientY) {
   });
   // The person of light opens «Sobre mí» (its points leave gaps: a cylinder).
   const tFigure = figure?.object.parent ? figureHit(raycaster.ray) : null;
+  // Drawer 023 is behind it from the door: through its light, it can be pressed.
+  if (tFigure !== null && !aboutOpen && !selected && overProjects(clientX - bounds.left, clientY - bounds.top, bounds))
+    return { kind: "drawer", drawer: projectDrawer };
   if (tFigure !== null && (!hit || tFigure < hit.distance)) 
     return { kind: "figure", bone: boneUnder(raycaster.ray) };
   if (!hit) return null;
@@ -710,7 +748,8 @@ function tap(clientX, clientY) {
         // Closed: back to where the visitor was, with nothing else to press.
         if (!open)
           setTimeout(() => selected === d && !isOpen(d) && !journey && backToExplore(), reduced.matches ? 0 : 750);
-      } else focusDrawer(d, { keys: false });
+      } else if (d === projectDrawer) focusProjects({ keys: false });
+      else focusDrawer(d, { keys: false });
     } else {
       const open = toggleDrawer(d);
       announce(
@@ -1328,6 +1367,8 @@ async function start() {
     });
     if (new URLSearchParams(location.search).has("debug"))
       window.__efedegam = {
+        /** Where a project's folder is on the screen. */
+        folderAt: (index) => folders.screenOf(index, camera),
         THREE,
         scene,
         renderer,
@@ -1371,6 +1412,7 @@ async function start() {
     $("#scenePoster").hidden = true;
     $("#resetCamera").disabled = false;
     $("#focusProjects").disabled = false;
+    setTimeout(beckon, 5200);
     const params = new URLSearchParams(location.search);
     const skip = reduced.matches || params.has("sinintro");
     if (skip) {
@@ -1602,7 +1644,7 @@ function returnFromProject(slug) {
   projectDrawer.target = projectDrawer.lead = config.drawerTravel;
   setOffset(projectDrawer, config.drawerTravel);
   updatePanel();
-  const view = viewInto(projectDrawer, config.drawerTravel, innerWidth <= 760);
+  const view = above(projectDrawer);
   camera.position.copy(view.position);
   camera.quaternion.copy(view.quaternion);
   if (reduced.matches) history.replaceState(null, "", location.pathname);
@@ -1625,7 +1667,7 @@ projects.forEach((project, index) => {
   link.addEventListener("blur", () => (folders?.setHovered(-1), invalidate()));
   $("#projectChoices").append(link);
 });
-hotspot.addEventListener("click", focusProjects);
+hotspot.addEventListener("click", () => focusProjects());
 $("#focusProjects").addEventListener("click", () => {
   finishIntro();
   focusProjects();

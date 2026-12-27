@@ -3,33 +3,28 @@ import { applyReveal } from "./reveal.js";
 
 /**
  * Kraft hanging folders for drawer 023, after the owner's reference photo
- * (Drive › Referencias: an open drawer packed with manila folders, staggered
- * tabs and white labels). The project folders carry their title and a small
- * mark of their colour; the rest fill the drawer. Pressed, a project's folder
- * comes out, up to the eye, opens, and its white sheet becomes the page.
+ * (Drive › Referencias: manila folders, staggered tabs and white labels). One
+ * for each project of the portfolio and none to fill the drawer (the owner's
+ * decision), so that whatever is pressed is a project. Each carries its title
+ * and a small mark of its colour. Pressed, it comes out, up to the eye, opens,
+ * and its white sheet becomes the page.
  *
- * Drawn as instances (6 draw calls for 32 folders) while each folder still
- * leans, sways and lifts on its own.
+ * Drawn as instances while each folder still leans, sways and lifts on its own.
  *
  * Interior of a drawer, in its local space (from the Blender model):
  * x ±0.245, y −0.093 (floor) to ~0.10 (rim), z −0.029 (front) to −0.474.
  */
 // Leaning back moves each top ~5 cm towards the back: start further forward.
 const INNER = { floor: -0.092, front: -0.04, back: -0.405 };
-const COUNT = 32;
-/** Where the projects sit: together around the middle, spread out as they grow. */
-const slots = (n) =>
-  Array.from({ length: n }, (_, k) =>
-    n <= 6 ? 3 + 5 * (Math.floor((6 - n) / 2) + k) : Math.round(1 + (k * (COUNT - 3)) / (n - 1)),
-  );
+const APART = 0.1; // between one and the next, while there is room
 /** How much of the page's white covers the screen, with a folder `out` (0–1). */
 export const paperOver = (out) => Math.min(1, Math.max(0, ((out ?? 0) - 0.84) / 0.14));
 const TAKE = 1.55; // seconds from the drawer to the page
 const W = 0.405; // leaf width
 const H = 0.168; // back leaf height: tabs reach the rim, as in the photo
-const TAB = { width: 0.1, height: 0.024 };
-const TAB_X = [-0.12, 0, 0.12]; // staggered tabs
-const LABEL = { w: 320, h: 72, cols: 4 };
+const TAB = { width: 0.18, height: 0.036 };
+const TAB_X = [-0.098, 0.098, 0]; // staggered tabs
+const LABEL = { w: 512, h: 96, cols: 2 };
 const LIFT = 0.028; // a hovered project folder rises 2.8 cm
 
 const rand = (() => {
@@ -95,13 +90,13 @@ function labelAtlas(labels) {
     let x = 16;
     if (color) {
       g.fillStyle = color;
-      g.fillRect(ox + 12, oy + 18, 14, 36);
-      x = 36;
+      g.fillRect(ox + 20, oy + 24, 18, 48);
+      x = 56;
     }
     g.fillStyle = "#2a2a24";
-    g.font = `500 ${text.length > 16 ? 25 : 30}px "DM Mono", monospace`;
+    g.font = `500 ${text.length > 18 ? 34 : 42}px "DM Mono", monospace`;
     g.textBaseline = "middle";
-    g.fillText(text.toUpperCase(), ox + x, oy + 38, LABEL.w - x - 10);
+    g.fillText(text.toUpperCase(), ox + x, oy + 51, LABEL.w - x - 14);
   });
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -132,7 +127,7 @@ function leafWithTab(tabCentre) {
 }
 
 export function buildFolders(projects) {
-  const places = slots(projects.length);
+  const count = projects.length;
   const kraft = kraftTexture();
   // Paper follows the room's light: it darkens when the lights go out.
   const paper = (color, map = null) => {
@@ -148,34 +143,22 @@ export function buildFolders(projects) {
   };
 
   // Folder layout: deterministic, packed front to back.
-  const step = (INNER.front - INNER.back) / (COUNT - 1);
-  const folders = [];
-  for (let i = 0; i < COUNT; i++) {
-    const projectIndex = places.indexOf(i);
-    folders.push({
-      projectIndex,
-      tab: i % 3,
-      x: (rand() - 0.5) * 0.012,
-      y: INNER.floor + (rand() - 0.5) * 0.006,
-      z: INNER.front - i * step,
-      tilt: -0.26 - rand() * 0.08, // leaning back ~17°, as in the photo
-      yaw: (rand() - 0.5) * 0.03,
-      roll: (rand() - 0.5) * 0.02,
-      sheet:
-        projectIndex >= 0 || rand() < 0.35 ? -0.006 + rand() * 0.014 : null,
-      swayGain: 0.75 + 0.5 * rand(),
-      lift: 0,
-      liftV: 0,
-    });
-  }
-  const { texture: atlas, rows } = labelAtlas(
-    folders.map((f, i) => {
-      const project = projects[f.projectIndex];
-      return project
-        ? { text: project.title, color: project.color }
-        : { text: `EXP. ${String(2300 + i + 1).padStart(4, "0")}` };
-    }),
-  );
+  const step = Math.min(APART, (INNER.front - INNER.back) / Math.max(1, count - 1)),
+    start = Math.min(INNER.front, (INNER.front + INNER.back) / 2 + 0.06 + (step * (count - 1)) / 2);
+  const folders = projects.map((_, i) => ({
+    tab: i % 3,
+    x: (rand() - 0.5) * 0.012,
+    y: INNER.floor + (rand() - 0.5) * 0.004,
+    z: start - i * step,
+    tilt: -0.28 - rand() * 0.05, // leaning back ~17°, as in the photo
+    yaw: (rand() - 0.5) * 0.03,
+    roll: (rand() - 0.5) * 0.016,
+    sheet: -0.002 + rand() * 0.008,
+    swayGain: 0.75 + 0.5 * rand(),
+    lift: 0,
+    liftV: 0,
+  }));
+  const { texture: atlas, rows } = labelAtlas(projects.map(({ title, color }) => ({ text: title, color })));
 
   const group = new THREE.Group();
   group.name = "Drawer_023_Folders";
@@ -192,7 +175,7 @@ export function buildFolders(projects) {
   };
   const all = folders.map((_, i) => i);
   const kraftBack = paper("#ffffff", kraft);
-  TAB_X.forEach((tx, k) =>
+  TAB_X.slice(0, count).forEach((tx, k) =>
     add(
       leafWithTab(tx),
       kraftBack,
@@ -220,12 +203,12 @@ export function buildFolders(projects) {
   add(
     sheet,
     paper("#ecebe4"),
-    all.filter((i) => folders[i].sheet !== null),
+    all,
     (f) => new THREE.Matrix4().makeTranslation(0, f.sheet, 0.002),
   );
   // Labels: one plane per tab, each instance reading its own atlas cell.
-  const labelGeo = new THREE.PlaneGeometry(TAB.width - 0.006, 0.021);
-  const cells = new Float32Array(COUNT * 2);
+  const labelGeo = new THREE.PlaneGeometry(TAB.width - 0.008, 0.032);
+  const cells = new Float32Array(count * 2);
   folders.forEach((_, i) => {
     cells[i * 2] = (i % LABEL.cols) / LABEL.cols;
     cells[i * 2 + 1] = 1 - (Math.floor(i / LABEL.cols) + 1) / rows;
@@ -254,7 +237,7 @@ export function buildFolders(projects) {
   add(labelGeo, labelMat, all, (f) =>
     new THREE.Matrix4().makeTranslation(
       TAB_X[f.tab],
-      H + TAB.height * 0.78, // the white slip stands proud of the tab
+      H + TAB.height * 0.6, // the white slip stands proud of the tab
       0.0006,
     ),
   );
@@ -326,23 +309,22 @@ export function buildFolders(projects) {
 
   return {
     group,
-    /** Index of the project under a raycast hit, or -1 for a filler folder. */
+    /** Index of the project under a raycast hit. */
     projectAt(hit) {
       const members = hit.object.userData.folderOf;
       if (!members || hit.instanceId === undefined) return null;
-      return folders[members[hit.instanceId]].projectIndex;
+      return members[hit.instanceId];
     },
     setHovered(index) {
       hovered = index ?? -1;
     },
     /** Takes a project's folder out: `out` goes from 0 to 1. */
     take(index, camera) {
-      const i = places[index];
-      if (i !== undefined) taken = { i, camera, t: 0, way: 1, far: 1 };
+      if (folders[index]) taken = { i: index, camera, t: 0, way: 1, far: 1 };
     },
     /** Puts it back; `index`, if the visitor returns to a drawer just drawn. */
     putBack(index = null, camera = null, from = 1) {
-      if (index !== null && places[index] !== undefined) taken = { i: places[index], camera, t: from, way: -1, far: 1 };
+      if (folders[index]) taken = { i: index, camera, t: from, way: -1, far: 1 };
       else if (taken) Object.assign(taken, { t: from, way: -1 });
     },
     /** How far out the taken folder is, or null: all of them are in. */
@@ -351,7 +333,7 @@ export function buildFolders(projects) {
     },
     /** Where a project's tab is on the screen, in pixels. */
     screenOf(index, camera) {
-      const f = folders[places[index]];
+      const f = folders[index];
       at.set(TAB_X[f.tab], H + TAB.height / 2, 0).applyEuler(e.set(f.tilt, f.yaw, f.roll)).add(p.set(f.x, f.y, f.z));
       group.localToWorld(at).project(camera);
       return [((at.x + 1) / 2) * innerWidth, ((1 - at.y) / 2) * innerHeight];
@@ -370,9 +352,8 @@ export function buildFolders(projects) {
         const a = -196 * sway - 14 * swayV - drawerAcceleration * 1.2;
         swayV += a * h;
         sway += swayV * h;
-        for (const f of folders) {
-          const goal =
-            f.projectIndex >= 0 && f.projectIndex === hovered ? LIFT : 0;
+        for (const [i, f] of folders.entries()) {
+          const goal = i === hovered ? LIFT : 0;
           f.liftV += (420 * (goal - f.lift) - 34 * f.liftV) * h;
           f.lift += f.liftV * h;
         }
@@ -381,9 +362,8 @@ export function buildFolders(projects) {
       const swaying = Math.abs(sway) > 3e-4 || Math.abs(swayV) > 4e-3;
       if (!swaying) sway = swayV = 0;
       let moving = swaying || (taken !== null && !(taken.t === 1 && taken.way > 0));
-      for (const f of folders) {
-        const goal =
-          f.projectIndex >= 0 && f.projectIndex === hovered ? LIFT : 0;
+      for (const [i, f] of folders.entries()) {
+        const goal = i === hovered ? LIFT : 0;
         if (Math.abs(f.lift - goal) > 2e-4 || Math.abs(f.liftV) > 2e-3)
           moving = true;
         else [f.lift, f.liftV] = [goal, 0];
