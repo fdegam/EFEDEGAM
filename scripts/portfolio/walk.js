@@ -161,7 +161,7 @@ const CLOUD = {
     ${READ}
     attribute vec4 q;
     uniform vec3 corner;
-    uniform float size, unit, share, exposure, flight, born, zoom;
+    uniform float size, unit, share, exposure, flight, born, zoom, air;
     uniform vec3 middle;
     uniform sampler2D depths;
     uniform mat4 unproject;
@@ -204,7 +204,7 @@ const CLOUD = {
       float pool = .16 + 1.25 * exp(-out_ * out_ / 1900.);
       own *= (.16 + 1.25 * light) * pool * (kind > 1.5 ? 1.5 : 1.) * (.6 + .8 * id) * (1. - .93 * loose2);
       own = mix(own, vec3(.10, .34, .80) * dot(own, vec3(.5)), .55 * smoothstep(25., 70., out_));
-      tint = mix(tint, own * share, flight) * smoothstep(0., .22, born * 1.5 - out_ / 88. - .22 * id);
+      tint = mix(tint, own * air, flight) * smoothstep(0., .22, born * 1.5 - out_ / 88. - .22 * id);
       if (d < .1 || far < .3) gl_Position = vec4(2., 2., 2., 1.);
     }`,
   fragmentShader: /* glsl */ `
@@ -538,6 +538,7 @@ export async function enter(base) {
     flight: { value: 1 },
     born: { value: 0 },
     zoom: { value: 1 },
+    air: { value: 1 },
     middle: { value: MIDDLE },
     time: { value: 0 },
     exposure: { value: 1 },
@@ -752,7 +753,10 @@ export async function enter(base) {
         down = clamp(lerp(0.66, 0, e) - me.tilt * flight, 0.05, 1.2) * smoothstep(flight, 0, 0.12);
       open = Math.exp(lerp(Math.log(0.05), Math.log(half), e));
       face = yaw + (0.74 + 0.07 * Math.sin(me.time * 0.16)) * (1 - e);
-      const away = Math.exp(lerp(Math.log(wide), Math.log(12 * half), e)) / (2 * open),
+      const tall = Math.exp(lerp(Math.log(wide), Math.log(12 * half), e));
+      // The smaller it is seen, the more points fall together: each gives less light.
+      U.air.value = clamp((88 / tall) ** 2 * (mistLook.uniforms.share.value > 1 ? 3 : 1), 0.1, mistLook.uniforms.share.value);
+      const away = tall / (2 * open),
         near_ = new THREE.Vector3(Math.sin(yaw), 0, -Math.cos(yaw)).multiplyScalar(6).add(camera.position);
       near_.lerp(MIDDLE, 1 - e);
       camera.position.set(near_.x - Math.sin(face) * away, near_.y + Math.tan(down) * away, near_.z + Math.cos(face) * away);
