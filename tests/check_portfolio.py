@@ -227,7 +227,7 @@ class PortfolioChecks(unittest.TestCase):
         self.page.locator('.panels a').first.click()
         expect(self.page.locator('.viewer')).to_be_visible()
 
-    @unittest.skipUnless((ROOT / 'assets/projects/de-piedra-y-miel/paseo/paseo.json').is_file(), 'The model is kept out of the repository')
+    @unittest.skipUnless((ROOT / 'assets/projects/de-piedra-y-miel/paseo/paseo.json').is_file(), 'Without its model there is no walk')
     def test_bottle_opens_the_walk_and_lets_out(self):
         self.new_context(viewport={'width': 640, 'height': 480}, reduced_motion='no-preference')
         self.page.goto(f'{self.url}/portfolio/de-piedra-y-miel/?debug', wait_until='domcontentloaded')
