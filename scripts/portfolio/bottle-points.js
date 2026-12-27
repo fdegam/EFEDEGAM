@@ -193,9 +193,9 @@ export function pointsOf({ glass, cap, label, mead: honey }, share) {
         } else if (honey > .5) {
           float top = exp(-level * level * 900.);
           size = fine * close * (1.5 + 1.3 * s.y + top);
-          // Deep amber below, clear honey where the light comes in.
-          ink = mix(vec3(.50, .25, .03), vec3(.87, .57, .14), clamp(.25 + .55 * light + .35 * s.x - .2 * step(p.y, -3.2), 0., 1.));
-          ink = mix(ink, vec3(.96, .74, .32), top * .7);
+          // No colour of its own: as clear as the glass, and lighter where it ends.
+          ink = mix(vec3(.17, .20, .19), vec3(.56, .60, .58), clamp(.25 + .55 * light + .35 * s.x - .2 * step(p.y, -3.2), 0., 1.));
+          ink = mix(ink, vec3(.86, .90, .88), top * .7);
           alpha = (.34 + .55 * top) * smoothstep(.012, -.012, level);
         } else if (cap > .5) {
           size = fine * close * (1.25 + .7 * s.y);
@@ -210,7 +210,7 @@ export function pointsOf({ glass, cap, label, mead: honey }, share) {
             soft = 1.;
             size = unit * (.10 + .16 * s.y);
             alpha = .035;
-            ink = vec3(.42, .37, .24);
+            ink = vec3(.34, .37, .36);
           }
         }
         // From time to time a ring of light opens from the cup: there it is entered.

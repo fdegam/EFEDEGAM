@@ -1,6 +1,6 @@
 import * as THREE from "../../vendor/three/build/three.module.min.js";
 import { MeshoptDecoder } from "../../vendor/three/addons/libs/meshopt_decoder.module.js";
-import { material, SHEETS } from "./walk-materials.js";
+import { material, SHEETS, skin, grove } from "./walk-materials.js";
 
 /**
  * The walk through the monastery, free: whoever enters goes wherever they like,
@@ -245,6 +245,8 @@ const READING = /* glsl */ `
     if (abs(lift) > 1.2) { fall = along; side_ = vec3(along.z, 0., -along.x); }
     vec3 plane = cross(side_, fall), foot = p - fall * dot(p, fall);
     d = sky ? mix(1., unread(p, p.xz), day) : unread(p, foot.xz);
+    // What is indoors, seen from outdoors, is never more than read.
+    if (!sky) d = max(d, .74 * step(texture2D(colours, u).a, .5));
     if (d < .002) {
       // Whole: nothing else to work out.
       vec3 c = seen(u) * (1. - .82 * dot(u - .5, u - .5)) + (h2(px + fract(time)) - .5) * .02;
@@ -339,11 +341,13 @@ export async function enter(base) {
         ? "<span>Toca el suelo para ir</span><span>Arrastra para mirar</span><span>Atrás para salir</span>"
         : "<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> andar</span><span>Arrastra para mirar</span><span>Pulsa el suelo para ir</span><span><kbd>Esc</kbd> salir</span>"
     }</p>
-    <p class="walk-place" aria-live="polite"></p>
+    <p class="walk-place" aria-live="polite"><button type="button" aria-expanded="false" aria-controls="walk-rooms"></button></p>
+    <ul class="walk-rooms" id="walk-rooms" aria-label="Espacios" hidden></ul>
     ${phone ? '<i class="walk-stick" aria-hidden="true"><b></b></i>' : ""}`;
   const canvas = wrap.querySelector("canvas"),
     hint = wrap.querySelector(".walk-hint"),
-    said = wrap.querySelector(".walk-place"),
+    said = wrap.querySelector(".walk-place button"),
+    list = wrap.querySelector(".walk-rooms"),
     stick = wrap.querySelector(".walk-stick");
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
@@ -422,6 +426,7 @@ export async function enter(base) {
   const rooms = json.rooms.map((data) => ({
     ...data,
     out: ["sur", "norte", "oeste"].includes(data.id),
+    open: ["sur", "norte", "oeste", "mirador", "apiario"].includes(data.id),
     lo: data.solid.map((b) => new THREE.Vector3(b[0], b[2], -b[4])),
     hi: data.solid.map((b) => new THREE.Vector3(b[3], b[5], -b[1])),
     from: new THREE.Vector3(),
@@ -466,11 +471,67 @@ export async function enter(base) {
       const ready = renderer.compileAsync(group, camera, scene);
       renderer.setRenderTarget(null);
       delete json.files[`${room.id}.bin`]; // it is on the graphics card now
-      return ready.then(() => (room.group = group));
+      return ready.then(() => {
+        room.group = group;
+        outdoors();
+      });
     }).catch(() => {
       delete json.files[`${room.id}.bin`];
       if (!closed) setTimeout(() => (room.asked = false), 3000);
     });
+  }
+
+  /* Things that belong to no room. What is indoors, as seen through the
+     windows from outdoors, which is only ever read as code; and the trees,
+     which are points and nothing else. And the garden of the apiary: points too
+     from afar, and leaves for whoever goes in. */
+  // Within the apiary, its own inside is no skin.
+  const home = { value: new THREE.Vector4(1, 0, 0, 0) };
+  let within = null,
+    trees = null,
+    bed = null,
+    haze = null,
+    field = null;
+  function outdoors() {
+    if (outdoors.asked) return;
+    outdoors.asked = true;
+    json.file("dentro.bin").then((bytes) => {
+      if (closed) return;
+      const group = new THREE.Group(),
+        look = skin(home);
+      for (const mesh of json.inside.meshes) group.add(place(shape(bytes, mesh), look, mesh));
+      group.visible = false;
+      root.add(group);
+      within = group;
+    }).catch(() => {});
+    json.file("arboles.bin").then((bytes) => {
+      if (closed) return;
+      const { n, some, lo, size } = json.trees,
+        out = new Uint8Array(n * 8),
+        g = new THREE.BufferGeometry();
+      MeshoptDecoder.decodeVertexBuffer(out, n, 8, new Uint8Array(bytes));
+      const q = new THREE.InterleavedBuffer(new Uint16Array(out.buffer), 4);
+      g.setAttribute("position", new THREE.InterleavedBufferAttribute(q, 3, 0, true));
+      g.setAttribute("seed", new THREE.InterleavedBufferAttribute(q, 1, 3));
+      g.setDrawRange(0, phone ? some : n);
+      trees = new THREE.Points(g, grove({ sun, time, unit: U.unit, share: phone ? 1.6 : 1 }));
+      trees.position.set(...lo);
+      trees.scale.setScalar(size);
+      trees.frustumCulled = false;
+      trees.visible = false;
+      root.add(trees);
+    }).catch(() => {});
+    import("./walk-plants.js").then(({ garden }) => {
+      if (closed) return;
+      const { group, cloud, crop } = garden({ ...json.garden, ground: () => json.garden.z, phone, sun, time, dots: phone ? 0.5 : 1 });
+      bed = group;
+      const dots = grove({ sun, time, unit: U.unit, share: phone ? 1 : 0.7 });
+      haze = new THREE.Points(cloud, dots);
+      field = new THREE.Points(crop, dots);
+      haze.frustumCulled = field.frustumCulled = false;
+      bed.visible = haze.visible = field.visible = false;
+      root.add(bed, haze, field);
+    }).catch(() => {});
   }
 
   /* The floor: every place where one can stand, with its height and its room. */
@@ -622,6 +683,7 @@ export async function enter(base) {
     flight: { value: 1 },
     born: { value: 0 },
     zoom: { value: 1 },
+    unit: { value: 1 },
     air: { value: 1 },
     middle: { value: MIDDLE },
     time: { value: 0 },
@@ -634,7 +696,7 @@ export async function enter(base) {
   const mist = new THREE.Scene();
   const mistLook = new THREE.ShaderMaterial({
     ...CLOUD,
-    uniforms: { ...U, corner: { value: new THREE.Vector3(...json.cloud.lo) }, size: { value: json.cloud.size }, unit: { value: 1 }, share: { value: 1.35 } },
+    uniforms: { ...U, corner: { value: new THREE.Vector3(...json.cloud.lo) }, size: { value: json.cloud.size }, share: { value: 1.35 } },
     blending: THREE.CustomBlending,
     blendSrc: THREE.OneFactor,
     blendDst: THREE.OneFactor,
@@ -749,6 +811,9 @@ export async function enter(base) {
   let held = null,
     push = null, // the stick under the thumb: [aside, forwards]
     route = null, // where it goes by itself
+    aloft = false, // up in the air again, where one arrived from
+    landing = null, // where it comes down, if it is not at the gate
+    flight = null, // on its way to another place, without walking
     crossing = 0, // how far it has gone into another room
     closed = false,
     leaving = false,
@@ -769,16 +834,16 @@ export async function enter(base) {
     const s = renderer.getDrawingBufferSize(new THREE.Vector2());
     target.setSize(s.x, s.y);
     veil.setSize(s.x, s.y);
-    mistLook.uniforms.unit.value = (s.y / 720) * 1.25;
+    U.unit.value = (s.y / 720) * 1.25;
     U.grid.value.copy(s);
     camera.aspect = w / h;
     lens = w < h ? 68 : 55;
   }
   /** Into a room: it is read from here outwards, and the others come undone. */
-  function into(i) {
+  function into(i, [x, y, z] = [me.x, me.y, me.z]) {
     if (me.room === i) return;
     me.room = i;
-    const here = new THREE.Vector3(me.x, me.z + 0.6, -me.y);
+    const here = new THREE.Vector3(x, z + 0.6, -y);
     for (const [k, room] of rooms.entries()) {
       if (k !== i && !room.front) continue;
       if (k === i && room.front) continue; // it had not gone yet
@@ -792,8 +857,63 @@ export async function enter(base) {
     }
     load(i);
     for (const k of rooms[i].next) load(k);
-    if (rooms[i].name) said.textContent = rooms[i].name;
-    said.classList.toggle("is-quiet", !rooms[i].name);
+    name_(rooms[i].name || "Espacios", rooms[i].id);
+  }
+  /** To another place without walking there: what was here comes undone, one crosses the points and it is read on arrival. */
+  function travel(x, y, z, yaw) {
+    if (!floor || flight || (me.fly < 1 && !aloft)) return;
+    const k = floor.near(x, y, z, 1.5, 0.8);
+    if (k < 0) return;
+    const to = floor.middle(k);
+    if (aloft) {
+      aloft = false;
+      wrap.classList.remove("is-aloft");
+      me.hurry = true;
+      landing = { room: floor.room(k), from: [me.x, me.y, me.z, me.yaw], to, yaw, start: me.fly };
+      if (me.room >= 0) me.room = -1;
+      return load(landing.room);
+    }
+    const      far = Math.hypot(to[0] - me.x, to[1] - me.y, to[2] - me.z);
+    route = null;
+    mark(-1);
+    me.vx = me.vy = me.spin = me.dolly = 0;
+    flight = { t: 0, time: clamp(1 + far * 0.022, 1.2, 2.6), up: far > 12 ? Math.min(9, far * 0.14) : 0, from: [me.x, me.y, me.z, me.yaw, me.tilt], to, yaw, room: floor.room(k) };
+    into(flight.room, to);
+  }
+  /** Up to where the whole monastery is seen; and from there, down again. */
+  function soar() {
+    if (me.fly < 1 || flight) return;
+    aloft = [me.x, me.y, me.z, me.yaw];
+    route = null;
+    mark(-1);
+    me.vx = me.vy = me.spin = me.dolly = 0;
+    name_(json.floor.air, "aire");
+    wrap.classList.add("is-aloft");
+  }
+  const down = () => aloft && travel(...aloft);
+  function name_(name, id) {
+    said.textContent = name;
+    for (const b of list.querySelectorAll("button")) b.toggleAttribute("aria-current", b.value === id);
+  }
+  function fly(dt) {
+    const { from, to, yaw, up, room } = flight;
+    flight.t += dt / flight.time;
+    if (!rooms[room].group) flight.t = Math.min(flight.t, 0.8); // it waits until there is somewhere to arrive
+    const e = smoothstep(flight.t, 0, 1);
+    me.x = lerp(from[0], to[0], e);
+    me.y = lerp(from[1], to[1], e);
+    me.z = lerp(from[2], to[2], e) + up * Math.sin(Math.PI * e);
+    me.yaw = from[3] + around(yaw - from[3]) * e;
+    me.tilt = from[4] * (1 - e);
+    if (flight.t < 1) return;
+    [me.x, me.y, me.ground] = to;
+    me.z = floor.height(me.x, me.y, me.ground);
+    flight = null;
+  }
+  /** Nobody climbs a spiral stair step by step: it takes one to the floor where it lands. */
+  function lift() {
+    for (const [x, y, reach, z, ...to] of json.floor.lifts)
+      if (Math.abs(me.ground - z) < 0.7 && Math.hypot(me.x - x, me.y - y) < reach) return travel(...to);
   }
   /** One step, sliding along what is in the way. */
   function step(dx, dy) {
@@ -802,7 +922,8 @@ export async function enter(base) {
     const face = Math.atan2(dy, dx);
     // Out of doors a ledge is no wall: one is lifted onto it, or set down from it.
     const ledge = (up) => {
-      if (rooms[me.room]?.out)
+      const [x0, y0, x1, y1] = json.floor.stair;
+      if (rooms[me.room]?.out && !(me.x > x0 && me.x < x1 && me.y > y0 - 0.9 && me.y < y1 + 0.9))
         for (const reach of [0.3, 0.55, 0.8]) {
           const k = floor.at(me.x + (dx / far) * reach, me.y + (dy / far) * reach, me.ground + (up ? 1.25 : -1.25), 0.9);
           if (k < 0) continue;
@@ -833,14 +954,28 @@ export async function enter(base) {
     me.time += dt;
     me.open += ((leaving ? 0 : 1) - me.open) * (1 - Math.exp(-(leaving ? 4 : 1.1) * dt));
     if (mist.children.length) me.born = Math.min(1, me.born + dt / 2.2);
-    const start = rooms.find((r) => r.id === "sur");
-    if (me.fly < 1) {
+    const start = landing ? rooms[landing.room] : rooms.find((r) => r.id === "sur");
+    if (aloft) {
+      // Up, turning to the side one saw it from first; there it stays until one goes somewhere.
+      if (me.fly > 0) me.yaw += around(START[3] - me.yaw) * (1 - Math.exp(-1.8 * dt));
+      me.tilt *= Math.exp(-3 * dt);
+      me.fly = Math.max(0, me.fly - dt / (DESCENT * 0.55));
+      if (me.fly < 0.9) me.room = -1;
+    } else if (me.fly < 1) {
       // It comes down by itself, once it has been seen whole; a press makes haste.
       if (me.born > (me.hurry ? 0.3 : 0.92)) me.fly += (dt / DESCENT) * (me.hurry ? 2.2 : 1);
       if (!start.group || !floor) me.fly = Math.min(me.fly, 0.8); // the ground waits until it is there
       if (me.fly > 0.84 && me.room < 0) (me.ground = me.z), into(rooms.indexOf(start));
-      if (me.fly >= 1) (me.fly = 1), wrap.classList.add("is-down");
-    } else {
+      if (landing) {
+        const { from, to, yaw, start: low } = landing,
+          e = smoothstep(me.fly, low, 1);
+        for (const [i, k] of ["x", "y", "z"].entries()) me[k] = lerp(from[i], to[i], e);
+        me.yaw = from[3] + around(yaw - from[3]) * e;
+        me.ground = to[2];
+      }
+      if (me.fly >= 1) (me.fly = 1), (landing = null), wrap.classList.add("is-down");
+    } else if (flight) fly(dt);
+    else {
       const has = (...all) => (all.some((k) => keys.has(k)) ? 1 : 0);
       let go = has("w", "ArrowUp") - has("s", "ArrowDown"),
         side = has("d") - has("a");
@@ -884,6 +1019,7 @@ export async function enter(base) {
       let went = 0;
       for (let k = 0; k < many; k++) went += step((me.vx * dt) / many, (me.vy * dt) / many);
       me.far += went;
+      if (went) lift();
       if (route) {
         // Caught on a corner: to the middle of where it is, and on from there.
         route.stuck = went < 0.3 * PACE * dt ? (route.stuck ?? 0) + dt : 0;
@@ -896,14 +1032,14 @@ export async function enter(base) {
       }
       if (went > 0.001) me.walked = (me.walked ?? 0) + dt;
       if (me.walked > 2.5) hint.classList.add("is-gone");
-      const up = floor.height(me.x, me.y, me.ground) - me.z;
+      const up = flight ? 0 : floor.height(me.x, me.y, me.ground) - me.z;
       me.z += up * (1 - Math.exp(-(Math.abs(up) > 0.5 ? 3.5 : 9) * dt));
     }
     // What is solid spreads through the room; what was left behind comes undone.
     rooms.forEach((room, i) => {
       if (i === me.room) {
         if (room.group && room.front < room.whole) room.front += (4 + room.front * 1.15) * dt;
-      } else if (room.front) room.front = Math.max(0, room.front - (3 + room.front * 1.3) * dt);
+      } else if (room.front) room.front = Math.max(0, room.front - (3 + room.front * 1.3) * dt * (flight ? 2.5 : 1));
     });
     const now = rooms[me.room] ?? start,
       ease = 1 - Math.exp(-1.6 * dt);
@@ -977,6 +1113,15 @@ export async function enter(base) {
       slot++;
     }
     for (; slot < SLOTS; slot++) U.front.value[slot] = 0;
+    home.value.set(...(rooms[me.room]?.id === "apiario" ? [75, 47, 100, 63] : [1, 0, 0, 0]));
+    if (within) within.visible = !!rooms[me.room]?.open && rooms.every((room) => room.open || !room.front);
+    if (bed) {
+      const near = rooms.find((room) => room.id === "apiario").front > 0;
+      bed.visible = near;
+      field.visible = rooms.some((room) => room.front > 0 && ["sur", "norte", "apiario"].includes(room.id));
+      haze.visible = !near && rooms.some((room) => room.front > 0 && room.open && room.id !== "mirador");
+    }
+    if (trees) trees.visible = rooms.some((room) => room.front > 0 && (room.open || room.id === "bodega"));
     U.dark.value = Math.min(1, me.open * 3);
     U.exposure.value = me.ex;
     U.day.value = daylight.value = me.day;
@@ -1017,6 +1162,7 @@ export async function enter(base) {
   const listen = new AbortController(),
     on = (target_, type, act, options) => target_.addEventListener(type, act, { signal: listen.signal, ...options });
   on(wrap, "wheel", (event) => {
+    if (list.contains(event.target)) return; // it scrolls
     event.preventDefault();
     const by = event.deltaMode ? event.deltaY * 32 : event.deltaY;
     if (me.fly < 1) return void (me.hurry = true);
@@ -1028,10 +1174,11 @@ export async function enter(base) {
   /** Goes by itself to where it was pressed. */
   async function go(event) {
     const to = await pick(event);
-    if (to < 0) return;
+    if (to < 0 || flight) return;
     const here = floor.at(me.x, me.y, me.ground);
     route = here >= 0 ? floor.way(here, to) : null;
     if (route) mark(to, 1);
+    else if (here >= 0) travel(...floor.middle(to), me.yaw); // only a spiral stair leads there
   }
   function mark(cell, light) {
     if (cell >= 0) {
@@ -1040,17 +1187,45 @@ export async function enter(base) {
     }
     ring.material.opacity = cell < 0 ? 0 : light;
   }
+  /* The rooms, under the name of the one here: pressing one goes there. */
+  for (const id of ["aire", ...json.floor.list]) {
+    const name = id === "aire" ? json.floor.air : rooms.find((room) => room.id === id).name,
+      item = document.createElement("li"),
+      b = document.createElement("button");
+    Object.assign(b, { type: "button", value: id, textContent: name });
+    item.append(b);
+    list.append(item);
+  }
+  function unfold(open) {
+    if (list.hidden !== open) return;
+    list.hidden = !open;
+    said.setAttribute("aria-expanded", open);
+    wrap.classList.toggle("is-choosing", open);
+    keys.clear();
+    if (open) route = null;
+    (open ? (list.querySelector("[aria-current]") ?? list.querySelector("button")) : canvas).focus({ preventScroll: true });
+  }
+  const still = () => me.fly === 1 || !!aloft;
+  on(said, "click", () => still() && unfold(list.hidden));
+  on(list, "click", (event) => {
+    const id = event.target.closest("button")?.value;
+    unfold(false);
+    if (id === "aire") soar();
+    else if (id) travel(...rooms.find((room) => room.id === id).arrive);
+  });
+
   let over = 0;
   on(canvas, "pointerdown", (event) => {
+    if (!list.hidden) return unfold(false);
     canvas.focus({ preventScroll: true });
-    if (me.fly < 1) return void (me.hurry = true);
+    if (!still()) return void (me.hurry = true);
     const touch = event.pointerType !== "mouse",
       box = canvas.getBoundingClientRect(),
       x = event.clientX - box.left,
       y = event.clientY - box.top;
     canvas.setPointerCapture(event.pointerId);
     // The left thumb walks; anywhere else, one looks.
-    if (touch && !push && x < 170 && y > box.height - 190) {
+    if (touch && !aloft && !push && x < 170 && y > box.height - 190) {
       push = [0, 0];
       push.id = event.pointerId;
       push.at = [event.clientX, event.clientY];
@@ -1102,20 +1277,29 @@ export async function enter(base) {
     const pressed = event.type === "pointerup" && held.far <= 6 && !held.button && event.timeStamp - held.t < 600;
     held = null;
     canvas.classList.remove("is-held");
-    if (pressed) go(event);
+    if (pressed) aloft ? down() : go(event);
   };
   on(canvas, "pointerup", drop);
   on(canvas, "pointercancel", drop);
   on(window, "keydown", (event) => {
+    const chosen = !list.hidden;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopImmediatePropagation();
-      return leave();
+      return chosen ? unfold(false) : leave();
     }
-    if (event.key === "Tab") return event.preventDefault(); // nothing else here to go to
+    // The keyboard goes from the walk to the name of the room, and among the rooms once they are open.
+    const step_ = { Tab: event.shiftKey ? -1 : 1, ...(chosen && { ArrowDown: 1, ArrowUp: -1 }) }[event.key];
+    if (step_) {
+      event.preventDefault();
+      const all = chosen ? [...list.querySelectorAll("button")] : still() ? [canvas, said] : [canvas];
+      return all[(all.indexOf(document.activeElement) + step_ + all.length) % all.length].focus({ preventScroll: true });
+    }
+    if (chosen) return;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (!/^(Arrow(Up|Down|Left|Right)|Shift|[wasdqe])$/.test(key) || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
+    if (aloft) return down();
     if (me.fly < 1) me.hurry = true;
     keys.add(key);
   }, { capture: true });
@@ -1182,6 +1366,6 @@ export async function enter(base) {
   canvas.focus({ preventScroll: true });
   setTimeout(() => wrap.classList.add("is-in"), 60);
   frame = requestAnimationFrame(tick);
-  if (new URLSearchParams(location.search).has("debug")) window.__walk = { mist, me, rooms, into, step, advance, draw, load, leave, U, renderer, camera, canvas, resize, keys, ring, get floor() { return floor; }, get route() { return route; }, goto: (way) => (route = way) };
+  if (new URLSearchParams(location.search).has("debug")) window.__walk = { mist, me, rooms, into, step, advance, draw, load, leave, U, renderer, camera, canvas, resize, keys, ring, travel, soar, unfold, get aloft() { return aloft; }, get garden() { return bed && trees; }, get flight() { return flight; }, get floor() { return floor; }, get route() { return route; }, goto: (way) => (route = way) };
   return left;
 }

@@ -18,7 +18,7 @@ path = np.concatenate([np.array(leg['path'])[::4] for leg in json.load(open(S + 
 rng = np.random.default_rng(3)
 WEIGHT = dict(terrain=.10, road=.05, kalwall=.22, glass=0, film=.10, shaft=0, lawn=.12, lamp=2, glow=3, leaf=.3, node=.6, tank=.8, pipe=.8, ply=.5, metal=.7, barrel=.45, cloth=.3, canopy=.5, tile=.5)
 MADE = {}
-for k, names in enumerate(['stone', 'beam deck ply arch dark rail barrel', 'lawn grass leaf', 'kalwall film cloth canopy white node', 'steel tank metal spiral pipe lamp', 'tile', 'terrain road earth floor', 'glow']):
+for k, names in enumerate(['stone', 'beam deck ply arch dark rail barrel trunk', 'lawn grass leaf', 'kalwall film cloth canopy white node', 'steel tank metal spiral pipe lamp inox tyre rim iron paint', 'tile', 'terrain road earth floor', 'glow']):
     MADE.update(dict.fromkeys(names.split(), k))
 get = lambda p, k, n, t: np.frombuffer(buf[p[k]:p[k] + n * np.dtype(t).itemsize].tobytes(), t)
 near = lambda c: np.min(np.stack([np.linalg.norm(c - q, axis=1) for q in path[::6]]), axis=0)

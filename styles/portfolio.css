@@ -489,20 +489,101 @@ article .stage {
   font: inherit;
   letter-spacing: 0.12em;
 }
-/* The name of the room one has just come into. */
+/* The name of the room one is in; pressing it unfolds the others. */
 .walk-place {
   position: absolute;
-  inset: max(26px, env(safe-area-inset-top)) var(--edge) auto;
+  inset: max(12px, env(safe-area-inset-top)) var(--edge) auto;
   margin: 0;
-  font-size: 14px;
   text-align: center;
-  color: #f3dfbd;
-  text-shadow: 0 0 10px #000, 0 0 3px #000;
   pointer-events: none;
+  opacity: 0;
   transition: opacity 0.8s;
 }
-.walk-place.is-quiet {
-  opacity: 0;
+.walk.is-down .walk-place {
+  opacity: 1;
+}
+.walk-place button,
+.walk-rooms button {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  color: #f3dfbd;
+  text-shadow: 0 0 10px #000, 0 0 3px #000;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.walk.is-down .walk-place button {
+  pointer-events: auto;
+}
+.walk-place button::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 0 3px 9px;
+  border: solid;
+  border-width: 0 1px 1px 0;
+  opacity: 0.7;
+  transform: rotate(45deg);
+  transition: transform 0.3s;
+}
+.is-choosing .walk-place button::after {
+  transform: translateY(3px) rotate(225deg);
+}
+.walk-rooms {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 44px);
+  left: 50%;
+  max-height: calc(100% - max(12px, env(safe-area-inset-top)) - 64px);
+  margin: 0;
+  padding: 6px 28px 18px;
+  list-style: none;
+  text-align: center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: none;
+  background: radial-gradient(closest-side, rgb(4 8 16 / 90%), rgb(4 8 16 / 74%) 62%, transparent);
+  transform: translateX(-50%);
+  animation: walk-rooms 0.35s both;
+}
+@keyframes walk-rooms {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+}
+.walk-rooms button {
+  width: 100%;
+  min-width: 190px;
+  font-size: 17px;
+  opacity: 0.86;
+  transition: opacity 0.2s;
+}
+.walk-rooms button:hover,
+.walk-rooms button:focus-visible,
+.walk-rooms [aria-current] {
+  opacity: 1;
+}
+.walk-rooms [aria-current] {
+  color: #ffb35c;
+}
+.walk-place button:focus-visible,
+.walk-rooms button:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -6px;
+}
+@media (max-height: 520px) {
+  .walk-rooms {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.walk-rooms[hidden] {
+  display: none;
 }
 /* Under the left thumb, on a phone: it walks. */
 .walk-stick {
@@ -536,6 +617,9 @@ article .stage {
 }
 .walk.is-down .walk-stick.is-held {
   opacity: 1;
+}
+.walk.is-aloft .walk-stick {
+  opacity: 0;
 }
 .look {
   display: block;

@@ -127,6 +127,14 @@ export const projects = [
     ],
     images: [
       {
+        file: "seccion",
+        size: "wide",
+        width: 1900,
+        height: 488,
+        caption: "Sección longitudinal del conjunto",
+        alt: "Sección longitudinal: de izquierda a derecha, la bodega, las plantas nuevas sobre la sala capitular, la iglesia y el apiario entre árboles.",
+      },
+      {
         file: "exterior",
         size: "wide",
         width: 1900,
@@ -265,15 +273,6 @@ export const projects = [
         height: 1986,
         caption: "Sección del apiario",
         alt: "Sección del apiario: paneles oscuros con cruces de madera sobre un jardín.",
-      },
-      {
-        heading: "Sección longitudinal",
-        file: "seccion",
-        size: "wide",
-        width: 1900,
-        height: 488,
-        caption: "Sección longitudinal del conjunto",
-        alt: "Sección longitudinal: de izquierda a derecha, la bodega, las plantas nuevas sobre la sala capitular, la iglesia y el apiario entre árboles.",
       },
       {
         heading: "La esencia del monasterio en cada botella",
