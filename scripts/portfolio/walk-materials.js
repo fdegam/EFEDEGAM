@@ -6,6 +6,14 @@
  */
 import * as THREE from "../../vendor/three/build/three.module.min.js";
 
+/** The sun's shadow: five looks tell whether it is all light or all shade, and only its edge is worked out whole. */
+export const SHADE = THREE.ShaderChunk.shadowmap_pars_fragment.replace(/float getShadow\(/, "float wholeShadow(").replace(/#endif\s*$/, `
+float getShadow( sampler2D map_, vec2 size_, float strong_, float bias_, float radius_, vec4 at_ ) {
+  vec3 q=at_.xyz/at_.w;q.z+=bias_;if(q.x<0.||q.x>1.||q.y<0.||q.y>1.||q.z>1.)return 1.;
+  vec2 t=1.5/size_;float s=texture2DCompare(map_,q.xy,q.z)+texture2DCompare(map_,q.xy+t,q.z)+texture2DCompare(map_,q.xy-t,q.z)+texture2DCompare(map_,q.xy+vec2(t.x,-t.y),q.z)+texture2DCompare(map_,q.xy+vec2(-t.x,t.y),q.z);
+  return s<.5?1.-strong_:s>4.5?1.:wholeShadow(map_,size_,strong_,bias_,radius_,at_);}
+#endif
+`);
 export const NOISE =`
 float hh(vec3 p){p=fract(p*vec3(.1031,.1030,.0973)+.013);p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
 float ns(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(hh(i),hh(i+vec3(1,0,0)),f.x),mix(hh(i+vec3(0,1,0)),hh(i+vec3(1,1,0)),f.x),f.y),mix(mix(hh(i+vec3(0,0,1)),hh(i+vec3(1,0,1)),f.x),mix(hh(i+vec3(0,1,1)),hh(i+vec3(1,1,1)),f.x),f.y),f.z);}
@@ -87,7 +95,7 @@ PATTERN.glow = PATTERN.lamp;
 PATTERN.cask = `float a=atan(gn.y,gn.x),y=wp.z,q=atan(wp.y,wp.x)/6.28318*24.;float st=floor(q),fq=min(fract(q),1.-fract(q));float g1=ns(vec3(wp.xy*45.,y*6.+st));c=mix(vec3(.235,.105,.072),vec3(.33,.165,.115),hh(vec3(st,1.,2.)))*(.62+.55*g1);c*=mix(.45,1.,smoothstep(.0,.07,fq));float ay=abs(y);float hp=step(abs(ay-.435),.022)+step(abs(ay-.30),.017)+step(abs(ay-.13),.017);if(ay>.448&&abs(gn.z)>.8){c=mix(vec3(.27,.135,.092),vec3(.35,.19,.13),hh(vec3(floor(wp.x*13.),3.,1.)))*(.6+.55*ns(vec3(wp.x*60.,wp.y*6.,1.)));hp=0.;}if(hp>.5)c=vec3(.47,.34,.25)*(.8+.3*ns(wp*9.));`;
 
 // Small things: books, jars, instruments. Each vertex says which of these it is.
-const INKS = [
+export const INKS = [
   [0.6, 0.59, 0.57], [0.045, 0.043, 0.04], [0.56, 0.5, 0.4], [0.44, 0.18, 0.022], [0.2, 0.062, 0.01], [0.52, 0.33, 0.09], [0.42, 0.47, 0.46], [0.36, 0.25, 0.16], [0.03, 0.05, 0.075], [0.4, 0.29, 0.13], [0.62, 0.61, 0.58],
   [0.13, 0.042, 0.033], [0.045, 0.066, 0.05], [0.038, 0.05, 0.078], [0.25, 0.175, 0.085], [0.38, 0.325, 0.24], [0.12, 0.072, 0.047], [0.048, 0.044, 0.041], [0.125, 0.145, 0.15], [0.22, 0.108, 0.065],
 ];
@@ -98,10 +106,11 @@ export const COLOUR = {
   terrain: [0.17, 0.17, 0.075], road: [0.36, 0.3, 0.22], earth: [0.25, 0.18, 0.12], grass: [0.075, 0.115, 0.018],
   kalwall: [0.8, 0.78, 0.75], glass: [0.8, 0.9, 0.9], steel: [0.06, 0.055, 0.05], beam: [0.5, 0.33, 0.21],
   deck: [0.46, 0.33, 0.235], dark: [0.19, 0.1, 0.055], white: [0.74, 0.72, 0.68], floor: [0.55, 0.47, 0.39],
-  metal: [0.56, 0.53, 0.5], cloth: [0.82, 0.72, 0.55], canopy: [0.8, 0.71, 0.56], tile: [0.38, 0.13, 0.08],
+  metal: [0.56, 0.53, 0.5], cloth: [0.82, 0.72, 0.55], canopy: [0.8, 0.71, 0.56], dais: [0.8, 0.71, 0.56], tile: [0.38, 0.13, 0.08],
   stone: [0.56, 0.465, 0.365], film: [0.88, 0.87, 0.85], shaft: [1, 1, 1], node: [0.82, 0.81, 0.78], tank: [0.42, 0.4, 0.38],
   lawn: [0.06, 0.1, 0.015], lamp: [0.34, 0.335, 0.325], glow: [0.34, 0.335, 0.325],
   pipe: [0.5, 0.43, 0.36], spiral: [0.27, 0.255, 0.24], rail: [0.56, 0.41, 0.27], inox: [0.62, 0.61, 0.59], tyre: [0.035, 0.034, 0.033], rim: [0.55, 0.54, 0.5], iron: [0.09, 0.088, 0.085], paint: [0.05, 0.16, 0.075],
+  rubble: [0.56, 0.465, 0.365], drum: [0.5, 0.47, 0.43], chair: [0.055, 0.053, 0.051],
   ply: [0.7, 0.54, 0.37], arch: [0.29, 0.15, 0.095], cask: [0.4, 0.2, 0.1],
 };
 
@@ -142,7 +151,7 @@ vec3 objectNormal=vec3(o,1.-abs(o.x)-abs(o.y));if(objectNormal.z<0.)objectNormal
             (name === "thing" ? (packed ? "ink=la.w*255.;" : "ink=0.;") : "") +
             (blades ? `up=float(gl_InstanceID)/${SHEETS}.;transformed.z+=up*${BLADE}/size;` : ""),
         );
-    s.fragmentShader='varying vec3 vIr,wp,gn;'+(name==='lawn'?(blades?'varying float up;':'const float up=.4;'):name==='thing'?`varying float ink;const vec3 INKS[${INKS.length}]=vec3[${INKS.length}](${INKS.map((q)=>`vec3(${q.map((v)=>v.toFixed(4))})`)});`:'')+'uniform float lamp,time;vec3 shines=vec3(0.);float hb=0.,bs=1.,shiny=1.,pale=0.;\n'+NOISE+s.fragmentShader.replace('#include <color_fragment>',`vec3 c=diffuseColor.rgb;float dst=length(vViewPosition);hb=0.;{${PATTERN[name]||''}}diffuseColor.rgb=c;`)
+    s.fragmentShader='varying vec3 vIr,wp,gn;'+(name==='lawn'?(blades?'varying float up;':'const float up=.4;'):name==='thing'?`varying float ink;const vec3 INKS[${INKS.length}]=vec3[${INKS.length}](${INKS.map((q)=>`vec3(${q.map((v)=>v.toFixed(4))})`)});`:'')+'uniform float lamp,time;vec3 shines=vec3(0.);float hb=0.,bs=1.,shiny=1.,pale=0.;\n'+NOISE+s.fragmentShader.replace('#include <shadowmap_pars_fragment>',SHADE).replace('#include <color_fragment>',`vec3 c=diffuseColor.rgb;float dst=length(vViewPosition);hb=0.;{${PATTERN[name]||''}}diffuseColor.rgb=c;`)
     .replace('#include <opaque_fragment>',name==='film'?`{float nv=abs(dot(normalize(normal),normalize(vViewPosition)));float turn=pow(1.-nv,2.2);diffuseColor.a=.10+.50*turn;outgoingLight=mix(outgoingLight,vec3(dot(outgoingLight,vec3(.33))),.5)*vec3(1.42,1.40,1.40)*(1.+.7*turn);}\n#include <opaque_fragment>`:name==='shaft'?`{float nv=abs(dot(normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition))),normalize(vViewPosition)));outgoingLight=vec3(1.,.93,.80)*.055*nv*nv*smoothstep(1.5,9.,wp.z)*(.75+.5*ns(vec3(wp.xy*1.4,wp.z*.4)));}\n#include <opaque_fragment>`:name==='glow'||name==='lamp'?`outgoingLight=mix(outgoingLight,vec3(1.,.53,.20)*1.2,smoothstep(.45,.52,-gn.z));\n#include <opaque_fragment>`:name==='thing'?`outgoingLight+=shines*(.35+outgoingLight);\n#include <opaque_fragment>`:['lawn','grass','terrain'].includes(name)?`outgoingLight=outgoingLight*.8+shines*shines*1.5+shines*.35;\n#include <opaque_fragment>`:'#include <opaque_fragment>')
     .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
 ${['stone','floor'].includes(p.m)?`{vec3 P=-vViewPosition,sx=dFdx(P),sy=dFdy(P),r1=cross(sy,normal),r2=cross(normal,sx);float dt=dot(sx,r1);float hx=dFdx(hb),hy=dFdy(hb),st=max(length(sx),length(sy))*.9;hx=clamp(hx,-st,st)*step(abs(hx),st*3.);hy=clamp(hy,-st,st)*step(abs(hy),st*3.);vec3 gd=sign(dt)*(hx*r1+hy*r2);vec3 nn=normalize(abs(dt)*normal-gd);bs=clamp(1.+1.5*(dot(nn,normalize(mix(normal,(viewMatrix*vec4(-.3,.8,.5,0.)).xyz,.45)))-dot(normal,normalize(mix(normal,(viewMatrix*vec4(-.3,.8,.5,0.)).xyz,.45)))),.45,1.5);normal=nn;}`:''}`)
@@ -175,11 +184,12 @@ export function skin(home) {
  * Trees and bushes as points that breathe: the same greens as the grass, its same
  * code and the same line of light. `unit`: pixels to a point.
  */
-export function grove({ sun, time, unit, share }) {
+// `room`, for what grows in one: it comes out as the code goes over it. A flower's seed is from 60000 on.
+export function grove({ sun, time, unit, share, room = null }) {
   return new THREE.ShaderMaterial({
-    uniforms: { sun: { value: sun }, time, unit },
+    uniforms: { sun: { value: sun }, time, unit, ...room },
     vertexShader: `
-      attribute float seed;
+      attribute float seed;${room ? "uniform vec3 from;uniform float front;" : ""}
       uniform float time, unit;
       varying vec3 tint;
       varying float bark;
@@ -195,7 +205,7 @@ export function grove({ sun, time, unit, share }) {
         p.y-=loose*fall*3.2;p.x+=loose*fall*.7*sin(fall*9.+r1*40.);
         vec4 v=viewMatrix*p;gl_Position=projectionMatrix*v;
         float far=-v.z;
-        gl_PointSize=clamp(unit*(wood>.5?17.:27.)*(.5+.9*r2)*float(${share})/far,1.4*unit,6.*unit);
+        gl_PointSize=clamp(unit*(wood>.5?17.:27.)*(.5+.9*r2)*float(${share})/far,1.4*unit,${room ? "3.4" : "6."}*unit);
         // As in the grass: greens that turn to cyan here and there, some that beat, and the scanner that goes by.
         vec3 green=mix(vec3(.05,.42,.10),vec3(.30,.95,.26),r1),cyan=mix(vec3(.04,.36,.62),vec3(.45,.95,1.),r2);
         vec3 lit=mix(green,cyan,smoothstep(.45,.75,ns(vec3(g*.35+time*.03,2.))*.75+.35*step(.80,r1)));
@@ -205,7 +215,9 @@ export function grove({ sun, time, unit, share }) {
         vec3 leaf=mix(vec3(.010,.055,.018),vec3(.035,.17,.045),r1)+s*s*1.5+s*.35;
         vec3 stem=mix(vec3(.10,.075,.045),vec3(.26,.19,.11),r2)*(1.+1.2*scan);
         tint=mix(leaf,stem,wood);tint*=1.-loose*fall*fall;bark=wood;
-        if(far<.5)gl_Position=vec4(2.,2.,2.,1.);
+        ${room ? `if(w>59999.){tint=mix(vec3(.20,.045,.24),vec3(.62,.24,.66),r2)*(.8+.9*scan);}
+        else tint*=mix(.22,.8,smoothstep(-1.6,-.5,p.y));` : ""}
+        if(far<.5${room ? "||distance(p.xyz,from)>front" : ""})gl_Position=vec4(2.,2.,2.,1.);
       }`,
     // Leaves are small squares, as the grass is written; the wood, round.
     fragmentShader: "varying vec3 tint;varying float bark;void main(){float r=length(gl_PointCoord-.5)*2.;if(bark>.5&&r>.92)discard;gl_FragColor=vec4(tint,1.);}",

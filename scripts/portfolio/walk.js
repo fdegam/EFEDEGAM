@@ -1,7 +1,7 @@
 import * as THREE from "../../vendor/three/build/three.module.min.js";
 import { MeshoptDecoder } from "../../vendor/three/addons/libs/meshopt_decoder.module.js";
 import { material, SHEETS, skin, grove } from "./walk-materials.js";
-import { dress, nothing } from "./walk-finish.js";
+import { dress, indoors, nothing, SHEER } from "./walk-finish.js";
 
 /**
  * The walk through the monastery, free: whoever enters goes wherever they like,
@@ -24,6 +24,14 @@ const SLOTS = 3,
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const around = (a) => ((((a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
 
+// The files of the walk come squeezed (gzip): the first two bytes say so.
+async function open(r) {
+  if (!r.ok) throw new Error(r.url);
+  const bytes = await r.arrayBuffer(),
+    [a, b] = new Uint8Array(bytes, 0, 2);
+  return a === 31 && b === 139 ? new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer() : bytes;
+}
+
 let index = null; // asked for only once
 export function prepare(base) {
   index ??= Promise.all([
@@ -32,7 +40,7 @@ export function prepare(base) {
   ]).then(([json]) => {
     json.files = [];
     json.base = base;
-    json.file = (name) => (json.files[name] ??= fetch(base + name).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(name)))));
+    json.file = (name) => (json.files[name] ??= fetch(base + name).then(open));
     for (const name of ["sur.bin", "suelo.bin", "sombra.bin", "nube1.bin"]) json.file(name).catch(() => delete json.files[name]);
     return json;
   });
@@ -248,7 +256,7 @@ const READING = /* glsl */ `
     vec3 plane = cross(side_, fall), foot = p - fall * dot(p, fall);
     d = sky ? mix(1., unread(p, p.xz), day) : unread(p, foot.xz);
     // What is indoors, seen from outdoors, is never more than read.
-    if (!sky) d = max(d, .74 * step(texture2D(colours, u).a, .5));
+    if (!sky) d = max(d, .74 * step(texture2D(colours, u).a, .3));
     if (d < .002) {
       // Whole: nothing else to work out.
       vec3 c = seen(u) * (1. - .82 * dot(u - .5, u - .5)) + (h2(px + fract(time)) - .5) * .02;
@@ -436,6 +444,9 @@ export async function enter(base) {
   // What is hidden behind something else is not worked out: first the depth alone, then the colour.
   const first = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
   const thin = new Set(["glass", "film", "shaft", "lawn", "leaf"]);
+  // Of what is seen through, only the nearest sheet: its depth goes after everything solid, and its colour after that.
+  const veiled = first.clone();
+  veiled.transparent = true;
   const world = ([x, y, z]) => new THREE.Vector3(x, z, -y);
   const rooms = json.rooms.map((data) => ({
     ...data,
@@ -449,6 +460,18 @@ export async function enter(base) {
     group: null,
     asked: false,
   }));
+  // On every screen of the laboratory and the offices, the front page of EFEDEGAM.
+  const cover = { value: null };
+  const screens = () => {
+    if (cover.asked) return;
+    cover.asked = true;
+    new THREE.TextureLoader().load(`${json.base}pantalla.webp`, (t) => {
+      t.generateMipmaps = true;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.anisotropy = 4;
+      cover.value = t;
+    });
+  };
   // The light of a room that was modelled again, and the room itself as it is reflected.
   const lightOf = (room) =>
     new THREE.TextureLoader().loadAsync(`${json.base}${room.id}.webp`).then((light) => {
@@ -462,7 +485,7 @@ export async function enter(base) {
         power: { value: room.light },
         mirror: { value: nothing },
         shine: { value: 0 },
-        probe: { value: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, z0 + 3.9) },
+        probe: { value: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, z0 + Math.min(3.9, (z1 - z0) * 0.55)) },
         lo: { value: new THREE.Vector3(x0, y0, z0) },
         hi: { value: new THREE.Vector3(x1, y1, z1) },
       };
@@ -493,6 +516,25 @@ export async function enter(base) {
     room.lit = null;
     room.cube = cube;
   }
+  // The office chair is one, repeated; each with the light there is where it stands.
+  let stool = null;
+  function sit(room, group, lit) {
+    stool ??= json.file("silla.bin").then((bytes) => shape(bytes, json.chair));
+    stool.then((g) => {
+      if (closed) return;
+      const own = g.clone(),
+        { lo, sc } = json.chair,
+        size = sc * 65535,
+        many = room.chairs.length;
+      own.setAttribute("tone", new THREE.InstancedBufferAttribute(new Float32Array(room.chairs.flatMap((c) => c.slice(4))), 3));
+      const chairs = new THREE.InstancedMesh(own, dress("chair", { sun: json.sun, lamp, time, packed: { corner: new THREE.Vector3(...lo), size }, room: lit, phone, cover }), many),
+        inside = new THREE.Matrix4().compose(new THREE.Vector3(...lo), new THREE.Quaternion(), new THREE.Vector3(size, size, size));
+      room.chairs.forEach(([x, y, z, a], k) => chairs.setMatrixAt(k, new THREE.Matrix4().makeRotationZ(a).setPosition(x, y, z).multiply(inside)));
+      chairs.receiveShadow = true;
+      chairs.frustumCulled = false;
+      group.add(chairs);
+    });
+  }
   function load(i) {
     const room = rooms[i];
     if (room.asked) return;
@@ -500,23 +542,31 @@ export async function enter(base) {
     Promise.all([json.file(`${room.id}.bin`), room.light ? lightOf(room) : null]).then(([bytes, lit]) => {
       if (closed) return;
       const group = new THREE.Group();
+      if (room.meshes.some((mesh) => mesh.made && mesh.m === "thing")) screens();
       for (const mesh of room.meshes) {
         const packed = { corner: new THREE.Vector3(...mesh.lo), size: mesh.sc * 65535 };
-        const o = place(shape(bytes, mesh), mesh.made ? dress(mesh.m, { sun: json.sun, lamp, time, packed, room: lit, phone }) : material(mesh.m, { sun: json.sun, lamp, time, packed }), mesh);
+        const o = place(shape(bytes, mesh), mesh.made ? dress(mesh.m, { sun: json.sun, lamp, time, packed, room: lit, phone, cover }) : material(mesh.m, { sun: json.sun, lamp, time, packed }), mesh);
         o.receiveShadow = true;
+        if (o.material.transparent) o.renderOrder = 3;
         group.add(o);
         if (!thin.has(mesh.m)) {
           const depth = place(o.geometry, first, mesh);
           depth.renderOrder = -1;
+          if (mesh.made && SHEER.has(mesh.m)) {
+            depth.material = veiled;
+            depth.renderOrder = 1;
+            o.renderOrder = 2;
+          }
           group.add(depth);
         }
       }
+      if (room.chairs) sit(room, group, lit);
       if (room.barrels.length) {
         const casks = new THREE.InstancedMesh(cask, lookOf("cask"), room.barrels.length),
           m = new THREE.Matrix4(),
           q = new THREE.Quaternion();
-        room.barrels.forEach(([x, y, z, axis], k) => {
-          q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(+(axis === 0), +(axis === 1), +(axis === 2)));
+        room.barrels.forEach(([x, y, z, axis, turn = 0], k) => {
+          q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(axis === 0 ? Math.cos(turn) : 0, axis === 0 ? Math.sin(turn) : +(axis === 1), +(axis === 2)));
           casks.setMatrixAt(k, m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)));
         });
         casks.receiveShadow = true;
@@ -532,7 +582,7 @@ export async function enter(base) {
       delete json.files[`${room.id}.bin`]; // it is on the graphics card now
       return ready.then(() => {
         room.group = group;
-        room.lit = lit;
+        room.lit = room.hall && room.hall[3] - room.hall[0] < 119 ? lit : null; // outdoors there is only the sky to reflect
         room.glow = lit?.light.value;
         outdoors();
       });
@@ -552,7 +602,8 @@ export async function enter(base) {
     trees = null,
     bed = null,
     haze = null,
-    field = null;
+    field = null,
+    patio = null;
   function outdoors() {
     if (outdoors.asked) return;
     outdoors.asked = true;
@@ -582,7 +633,7 @@ export async function enter(base) {
       trees.visible = false;
       root.add(trees);
     }).catch(() => {});
-    import("./walk-plants.js").then(({ garden }) => {
+    import("./walk-plants.js").then(({ garden, courtyard }) => {
       if (closed) return;
       const { group, cloud, crop } = garden({ ...json.garden, ground: () => json.garden.z, phone, sun, time, dots: phone ? 0.5 : 1 });
       bed = group;
@@ -592,6 +643,12 @@ export async function enter(base) {
       haze.frustumCulled = field.frustumCulled = false;
       bed.visible = haze.visible = field.visible = false;
       root.add(bed, haze, field);
+      const own = rooms.find((room) => room.id === "claustro"),
+        grown = { from: { value: own.from }, front: { value: 0 } };
+      patio = new THREE.Points(courtyard({ ...json.patio, dots: phone ? 0.42 : 1 }), grove({ sun, time, unit: U.unit, share: phone ? 0.75 : 0.45, room: grown }));
+      patio.frustumCulled = patio.visible = false;
+      patio.onBeforeRender = () => (grown.front.value = own.front);
+      root.add(patio);
     }).catch(() => {});
   }
 
@@ -726,7 +783,7 @@ export async function enter(base) {
   }).catch(() => {}); // without it, the sun simply casts no shadows
 
   /* How it is read. */
-  const target = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, samples: phone ? 2 : 4, depthTexture: new THREE.DepthTexture(8, 8, THREE.UnsignedIntType) });
+  const target = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, samples: phone ? 2 : 4, stencilBuffer: true, depthTexture: new THREE.DepthTexture(8, 8, THREE.UnsignedInt248Type, undefined, undefined, undefined, undefined, undefined, undefined, THREE.DepthStencilFormat) });
   const U = {
     colours: { value: target.texture },
     depths: { value: target.depthTexture },
@@ -1175,6 +1232,7 @@ export async function enter(base) {
     }
     for (; slot < SLOTS; slot++) U.front.value[slot] = 0;
     home.value.set(...(rooms[me.room]?.id === "apiario" ? [75, 47, 100, 63] : [1, 0, 0, 0]));
+    indoors.value = rooms[me.room]?.open ? 0 : 1;
     if (within) within.visible = !!rooms[me.room]?.open && rooms.every((room) => room.open || !room.front);
     if (bed) {
       const near = rooms.find((room) => room.id === "apiario").front > 0;
@@ -1182,6 +1240,7 @@ export async function enter(base) {
       field.visible = rooms.some((room) => room.front > 0 && ["sur", "norte", "apiario"].includes(room.id));
       haze.visible = !near && rooms.some((room) => room.front > 0 && room.open && room.id !== "mirador");
     }
+    if (patio) patio.visible = rooms.some((room) => room.id === "claustro" && room.front > 0);
     if (trees) trees.visible = rooms.some((room) => room.front > 0 && (room.open || room.id === "bodega"));
     U.dark.value = Math.min(1, me.open * 3);
     U.exposure.value = me.ex;

@@ -240,6 +240,8 @@ class PortfolioChecks(unittest.TestCase):
         expect(self.page.get_by_role('dialog', name='Paseo por el monasterio')).to_be_visible(timeout=60000)
         self.page.wait_for_function("__walk.floor && __walk.rooms.find(r => r.id === 'sur').group", timeout=90000)
         expect(self.page.locator('main')).to_have_js_property('inert', True)
+        # Every room was modelled again and brings its light; the garden of the cloister is planted.
+        self.assertEqual(self.page.evaluate("__walk.rooms.filter(r => !r.light).map(r => r.id)"), [])
         # The hands of whoever walks, and the clock by hand: the frames here are slow.
         walk = lambda keys, seconds: self.page.evaluate("""([keys, seconds]) => { const w = __walk, send = (type) => keys.forEach((key) => dispatchEvent(new KeyboardEvent(type, { key, cancelable: true })));
             send('keydown'); for (let t = 0; t < seconds; t += 1 / 30) w.advance(1 / 30); send('keyup');
@@ -277,6 +279,8 @@ class PortfolioChecks(unittest.TestCase):
         self.page.wait_for_function("__walk.rooms.find(r => r.id === 'primera').group", timeout=60000)
         up = walk([], 4)
         self.assertEqual(up['room'], 'primera')
+        # The laboratory sits on its chairs, which are one and the same.
+        self.page.wait_for_function("__walk.rooms.find(r => r.id === 'primera').group.children.some(o => o.isInstancedMesh && o.count > 4)", timeout=60000)
         self.assertGreater(self.page.evaluate('__walk.me.z'), 4.5)
         # The room modelled again piece by piece brings its light in an image, and looks at itself once for what shines.
         name.click()

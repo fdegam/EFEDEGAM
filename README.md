@@ -41,7 +41,7 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 | `scripts/portfolio/panels.js`       | Paneles que salen alrededor de la botella, y su movimiento  |
 | `scripts/portfolio/walk.js`        | Paseo libre por el monasterio, sala a sala; se entra pulsando la botella |
 | `scripts/portfolio/walk-materials.js` | Piedra, madera, hierba y lo demás del paseo, sin imágenes   |
-| `scripts/portfolio/walk-finish.js` | Materiales de las salas rehechas pieza a pieza (la bodega): veta, sillares, acero y reflejos |
+| `scripts/portfolio/walk-finish.js` | Materiales de las salas rehechas pieza a pieza: veta, sillares, acero, reflejos y las telas y chapas que se transparentan |
 | `scripts/portfolio/walk-plants.js` | Jardín del apiario y arbustos de puntos del cultivo, hechos al llegar |
 | `scripts/space/archive.js`          | Archivo compartido por la sala y el portfolio: luz y cajones |
 | `scripts/space/folders.js`          | Carpetas del cajón 023 y su animación                       |
@@ -78,7 +78,11 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 | `tools/build_portfolio.mjs`         | Escribe `portfolio/`, la lista de `index.html` y el mapa del sitio |
 | `tools/prepare_panels.py`           | Recorta los dibujos de las láminas (PDF o PNG) y los aligera |
 | `tools/walk/`                      | Rehace las bóvedas de la iglesia, quita del modelo lo que no se ve, separa el interior para quien mira desde fuera, saca su nube de puntos y lo comprime por salas |
-| `tools/walk/pieces.py`, `light.py`, `normals.py` | Vuelven a modelar una sala con sus mismas medidas, hornean su luz en una imagen y comprueban normales y desviaciones |
+| `tools/walk/pieces.py`, `light.py`, `normals.py` | Vuelven a modelar cada sala pieza a pieza con sus mismas medidas, hornean su luz en una imagen y comprueban normales y desviaciones |
+| `tools/walk/gaze.py`               | Segunda mirada, por rayos, a lo que se ve desde cada sala: recoge las piezas pequeñas que se escapan a `see.cjs` |
+| `tools/walk/lights.py`             | Sitúa las luces eléctricas de los renders: apliques, luces de suelo, postes del mirador, apiario y coronas de barricas |
+| `tools/walk/carts.py`              | Recupera del modelo original los carritos colgados de la sala de barricas, que al aligerar habían quedado deformes |
+| `tools/walk/monsalud.py`           | Talla lo que la piedra antigua tiene en Monsalud: bóvedas y capiteles de la sala capitular, bóvedas del claustro, portada y fachada de la iglesia. Nunca toca la intervención |
 | `tests/`                            | Comprobaciones de la entrada, acceso sin 3D e interacciones |
 
 `espacio.html` solo redirige a la raíz para mantener los enlaces anteriores. La portada, la sala CSS, los antiguos menús y sus recursos se han retirado; permanecen en el historial de Git.

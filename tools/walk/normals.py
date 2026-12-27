@@ -52,7 +52,7 @@ far = {}
 print('material      m2 | mal orientado antes -> ahora | nulas antes -> ahora | agujas | antes a >1 cm de lo nuevo, max | nuevo a >1 cm de lo de antes, max')
 tot = np.zeros(4)
 for i, m in enumerate(q['names']):
-    c0, n0, s0 = (np.concatenate(x) for x in zip(*old[str(m)]))
+    c0, n0, s0 = (np.concatenate(x) for x in zip(*(old[str(m)] or sum(old.values(), []))))  # what had no such material is held against it all
     F = q['F'][q['kind'] == i]
     c1, n1 = q['V'][F], q['N'][F]
     a, b = light(c0, n0), light(c1, n1)

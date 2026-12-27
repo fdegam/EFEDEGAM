@@ -4,8 +4,8 @@
  * python3 tools/walk/indoors.py MODEL   what is indoors, for whoever looks from outdoors
  * node --max-old-space-size=8000 tools/walk/pack.mjs MODEL OUT   needs the npm package meshoptimizer
  * Where there is MODEL/ROOM.new.json, the room was modelled again (pieces.py, light.py) and takes the place of what it stands for.
- * MODEL is a folder outside the repository: m.json, m.bin, rooms.json, floor.json, floor.u16, barr.json and vis/. */
-import fs from 'fs';import {MeshoptEncoder as E,MeshoptSimplifier as Z} from 'meshoptimizer';await E.ready;await Z.ready;
+ * MODEL is a folder outside the repository: m.json, m.bin, rooms.json, floor.json, floor.u16, barr.json, arrive.json, patio.json and vis/. */
+import fs from 'fs';import{gzipSync}from 'zlib';import {MeshoptEncoder as E,MeshoptSimplifier as Z} from 'meshoptimizer';await E.ready;await Z.ready;
 const S=process.argv[2]+'/',O=process.argv[3]+'/';const m=JSON.parse(fs.readFileSync(S+'m.json')),b=fs.readFileSync(S+'m.bin'),buf=b.buffer.slice(b.byteOffset,b.byteOffset+b.length);
 const vis=l=>fs.readFileSync(S+`vis/room_${l}.u8`);
 const sun=[0,1,2].map(q=>fs.readFileSync(S+`vis/sun_${q}.u8`));
@@ -23,14 +23,18 @@ const mesh=(p,tris,light)=>{const I=new Uint32Array(buf,p.i,p.t),V=new Float32Ar
  const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(const v of ord)for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],V[v*3+j]);hi[j]=Math.max(hi[j],V[v*3+j])}const sc=Math.max(...hi.map((h,j)=>h-lo[j]))/65535||1;
  const P=new Uint16Array(nv*4),L=new Uint8Array(nv*8);ord.forEach((v,k)=>{for(let j=0;j<3;j++)P[k*4+j]=Math.round((V[v*3+j]-lo[j])/sc);const o=oct(N[v*4],N[v*4+1],N[v*4+2]);new Int8Array(P.buffer,k*8+6,2).set(o);for(let j=0;j<3;j++){L[k*8+j]=A[v*4+j];L[k*8+4+j]=B[v*4+j]}if(p.m=='thing')L[k*8+3]=A[v*4+3]});
  return{head:{m:p.m,n:nv,t:idx.length,lo:lo.map(v=>+v.toFixed(4)),sc},streams:[['i',idx,idx.length,4],['p',P,nv,8],...(light?[['l',L,nv,8]]:[])]}};
+// A plain box: x, y, z of two opposite corners.
+const slab=q=>{const sc=Math.max(...[0,1,2].map(j=>q[j+3]-q[j]))/65535,P=new Uint16Array(32);for(let v=0;v<8;v++)for(let j=0;j<3;j++)P[v*4+j]=v>>j&1?Math.round((q[j+3]-q[j])/sc):0;
+ const idx=new Uint32Array([0,1,3,0,3,2,4,7,5,4,6,7,0,5,1,0,4,5,2,3,7,2,7,6,0,2,6,0,6,4,1,5,7,1,7,3]);return{head:{m:'stone',n:8,t:36,lo:q.slice(0,3),sc},streams:[['i',idx,36,4],['p',P,8,8]]}};
 // Pieces with a place in the light's image, and where each corner is within its own piece.
 const remade=id=>{const f=S+id+'.new.json';if(!fs.existsSync(f))return null;const j=JSON.parse(fs.readFileSync(f)),raw=fs.readFileSync(S+id+'.new.bin'),at=raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.length),clip=(v,a)=>Math.max(-a,Math.min(a,Math.round(v)));
- return{light:j.light,hall:j.hall,gone:fs.readFileSync(S+id+'.gone.u8'),meshes:j.meshes.map(q=>{const D=new Float32Array(at,q.v,q.n*13),idx=new Uint32Array(at.slice(q.i,q.i+q.t*4)),[rm,nv]=E.reorderMesh(idx,true,true),lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];
+ return{light:j.light,hall:j.hall,chairs:j.chairs,gone:fs.readFileSync(S+id+'.gone.u8'),meshes:j.meshes.map(q=>made(q,at))}};
+const made=(q,at)=>{const clip=(v,a)=>Math.max(-a,Math.min(a,Math.round(v))),D=new Float32Array(at,q.v,q.n*13),idx=new Uint32Array(at.slice(q.i,q.i+q.t*4)),[rm,nv]=E.reorderMesh(idx,true,true),lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];
   for(let v=0;v<q.n;v++)for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],D[v*13+j]);hi[j]=Math.max(hi[j],D[v*13+j])}const up=['node','beam'].includes(q.m)?4:2,sc=Math.max(...hi.map((h,j)=>h-lo[j]))/65535*up||1,P=new Uint16Array(nv*4),L=new Uint8Array(nv*16),U=new Uint16Array(L.buffer),I=new Int16Array(L.buffer);
   for(let v=0;v<q.n;v++){const k=rm[v];if(k==0xffffffff)continue;const d=D.subarray(v*13,v*13+13);for(let j=0;j<3;j++)P[k*4+j]=Math.round((d[j]-lo[j])/sc);P[k*4+3]=d[10];
    U[k*8]=clip(d[11]*4095.9,4095)*16;U[k*8+1]=clip(d[12]*4095.9,4095)*16;for(let j=0;j<3;j++)I[k*8+2+j]=clip(d[6+j]*512,8191)*4;U[k*8+5]=clip(d[9]*512,16383)*4;
    const s=Math.abs(d[3])+Math.abs(d[4])+Math.abs(d[5])||1;let a=d[3]/s,c=d[4]/s;if(d[5]<0){const t=(1-Math.abs(c))*(a<0?-1:1);c=(1-Math.abs(a))*(c<0?-1:1);a=t}I[k*8+6]=clip(a*255,255)*128;I[k*8+7]=clip(c*255,255)*128}
-  return{head:{m:q.m,n:nv,t:idx.length,lo:lo.map(v=>+v.toFixed(4)),sc,made:1},streams:[['i',idx,idx.length,4],['p',P,nv,8],['l',L,nv,16]]}})}};
+  return{head:{m:q.m,n:nv,t:idx.length,lo:lo.map(v=>+v.toFixed(4)),sc,made:1},streams:[['i',idx,idx.length,4],['p',P,nv,8],['l',L,nv,16]]}};
 const base=[];let T=0;for(const p of m.parts){base.push(T);T+=p.t/3}
 // Indoors, as seen from outdoors through a window or a door: a skin of its own, that the walk writes as code and never as stone.
 const inner=new Uint8Array(fs.readFileSync(S+'inner.u8'));
@@ -43,9 +47,14 @@ rooms.forEach((room,l)=>{const s=vis(l),ms=[],anew=remade(room.id),own=room.soli
   for(let t=0;t<n;t++)if(!anew?.gone[base[k]+t]&&!(OUT.includes(room.id)&&inner[base[k]+t])&&(clear||s[base[k]+t]||(used.has(K(I[t*3]))&&used.has(K(I[t*3+1]))&&used.has(K(I[t*3+2]))))){const c=mid(t);if((clear?own:room.solid).some(q=>within(c,q,clear?.3:2.4)))keep.push(t)}if(keep.length)ms.push(mesh(p,keep,true))});
  if(anew)ms.unshift(...anew.meshes);const[list,size]=chunkFile(`${room.id}.bin`,ms);
  const near=barr.map(q=>{const e=q[3].map((v,j)=>v-q[2][j]);const ax=e[0]>.86&&e[0]>e[1]&&e[0]>e[2]?0:e[1]>.86&&e[1]>=e[0]&&e[1]>e[2]?1:2;return[...q[2].map((v,j)=>+((v+q[3][j])/2).toFixed(3)),ax]}).filter(c=>!OUT.includes(room.id)&&own.some(q=>within(c.slice(0,3),q,1)));
- const{eyes,at,...head}=room;index.rooms.push({...head,...(anew?{light:anew.light,hall:anew.hall}:{}),barrels:near,meshes:list,size});console.log(room.id,(size/1e6).toFixed(2),'MB',list.reduce((a,q)=>a+q.t/3,0)|0,'tri',near.length,'barricas')});
+ if(room.id=='barricas'&&fs.existsSync(S+'carts.json'))near.push(...JSON.parse(fs.readFileSync(S+'carts.json')).map(q=>q.barrel)); // the ones on their carts, turned
+ const{eyes,at,...head}=room;index.rooms.push({...head,...(anew?{light:anew.light,hall:anew.hall,...(anew.chairs?{chairs:anew.chairs}:{})}:{}),barrels:near,meshes:list,size});console.log(room.id,(size/1e6).toFixed(2),'MB',list.reduce((a,q)=>a+q.t/3,0)|0,'tri',near.length,'barricas')});
 {const f=fs.readFileSync(S+'floor.u16'),j=JSON.parse(fs.readFileSync(S+'floor.json')),e=E.encodeVertexBufferLevel(new Uint8Array(f.buffer,f.byteOffset,j.n*8),j.n,8,3,0);fs.writeFileSync(O+'suelo.bin',e);index.floor=j;console.log('suelo',(e.length/1e3)|0,'kB')}
-{const ms=[];m.parts.forEach((p,k)=>{if(['barrel','glass','film','shaft','leaf','trunk','lawn','terrain','road'].includes(p.m))return;const keep=[];for(let t=0;t<p.t/3;t++)if(sun.some(q=>q[base[k]+t]))keep.push(t);if(keep.length)ms.push(mesh(p,keep,false))});const[list,size]=chunkFile('sombra.bin',ms);index.shade={meshes:list,size};console.log('sombra',(size/1e6).toFixed(2),'MB',list.reduce((a,q)=>a+q.t/3,0)|0,'tri')}
+// What was carved anew casts its own shade: the old goes, and a core within the new stays.
+const carved=[[30.6,-16.12,3.28,31.45,-14.25,6.1],...[-18.645,-17.445,-12.925,-11.725].map(y=>[30.985,y-.43,-3.9,31.45,y+.43,2.6])];
+const cores=[...[-18.645,-17.445,-12.925,-11.725].map(y=>[30.9,y-.22,-3.9,31.2,y+.22,2.6]),[30.9,-15.9,5.03,31.05,-14.47,5.24],...[-1,1].flatMap(s=>[[30.9,-15.185+s*.585-.09,3.7,31.05,-15.185+s*.585+.09,5],[30.9,-15.185+s*3.1-.7,3.36,31.05,-15.185+s*3.1+.7,3.6],[30.9,-15.185+s*3.1-.5,4.75,31.035,-15.185+s*3.1+.5,4.9]]),[30.9,-15.5,2.5,31.3,-14.87,3.28]];
+const was=rooms.some(r=>r.id=='sur'&&fs.existsSync(S+'sur.new.json'));
+{const ms=[];m.parts.forEach((p,k)=>{if(['barrel','glass','film','shaft','leaf','trunk','lawn','terrain','road'].includes(p.m))return;const I=new Uint32Array(buf,p.i,p.t),V=new Float32Array(buf,p.p,p.n*3),keep=[];for(let t=0;t<p.t/3;t++)if(sun.some(q=>q[base[k]+t])&&!(was&&p.m=='stone'&&carved.some(q=>[0,1,2].every(j=>within([...V.subarray(I[t*3+j]*3,I[t*3+j]*3+3)],q,0)))))keep.push(t);if(keep.length)ms.push(mesh(p,keep,false))});if(was)for(const q of cores)ms.push(slab(q));for(const r of rooms){const f=S+r.id+'.new.json',l=fs.existsSync(f)&&JSON.parse(fs.readFileSync(f)).lid;for(const q of l||[])ms.push(slab(q))}const[list,size]=chunkFile('sombra.bin',ms);index.shade={meshes:list,size};console.log('sombra',(size/1e6).toFixed(2),'MB',list.reduce((a,q)=>a+q.t/3,0)|0,'tri')}
 {const ms=[],far=new Uint8Array(T);rooms.forEach((room,l)=>{if(OUT.includes(room.id)){const s=vis(l);for(let t=0;t<T;t++)far[t]|=s[t]}});m.parts.forEach((p,k)=>{const keep=[];for(let t=0;t<p.t/3;t++)if(inner[base[k]+t]&&far[base[k]+t])keep.push(t);if(keep.length)ms.push(mesh(p,keep,false))});const[list,size]=chunkFile('dentro.bin',ms);index.inside={meshes:list,size};console.log('dentro',(size/1e6).toFixed(2),'MB',list.reduce((a,q)=>a+q.t/3,0)|0,'tri')}
 // The trees, only points: x, y, z and a number of their own (even: leaf, odd: wood). A third of them comes first, enough for a phone.
 {let seed=7;const rnd=()=>(seed=(seed*1664525+1013904223)%4294967296)/4294967296,P=[];
@@ -55,4 +64,11 @@ rooms.forEach((room,l)=>{const s=vis(l),ms=[],anew=remade(room.id),own=room.soli
  const some=Math.floor(P.length/3),key=q=>{let z=0;for(let b=9;b>=0;b--)for(let j=0;j<3;j++)z=z*2+((Math.round((q[j]-lo[j])/size*1023)>>b)&1);return z},sorted=[...P.slice(0,some).sort((a,b)=>key(a)-key(b)),...P.slice(some).sort((a,b)=>key(a)-key(b))],Q=new Uint16Array(P.length*4);
  sorted.forEach((q,k)=>{for(let j=0;j<3;j++)Q[k*4+j]=Math.round((q[j]-lo[j])/size*65535);Q[k*4+3]=q[3]});const e=E.encodeVertexBufferLevel(new Uint8Array(Q.buffer),P.length,8,3,0);fs.writeFileSync(O+'arboles.bin',e);index.trees={lo:lo.map(v=>+v.toFixed(4)),size,n:P.length,some};console.log('arboles',P.length,'puntos',(e.length/1e3)|0,'kB')}
 {const c=JSON.parse(fs.readFileSync(S+'cloud.json')),q=fs.readFileSync(S+'cloud.u16');let from=0;index.cloud={lo:c.lo,size:c.size,n:c.n,bytes:[]};c.n.forEach((n,k)=>{const e=E.encodeVertexBufferLevel(new Uint8Array(q.buffer,q.byteOffset+from,n*8),n,8,3,0);from+=n*8;fs.writeFileSync(O+`nube${k+1}.bin`,e);index.cloud.bytes.push(e.length)});console.log('nube',index.cloud.bytes)}
+// The chair, once.
+if(fs.existsSync(S+'chair.one.json')){const q=JSON.parse(fs.readFileSync(S+'chair.one.json')),raw=fs.readFileSync(S+'chair.one.bin'),[list]=chunkFile('silla.bin',[made({...q,v:0,i:q.n*52},raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.length))]);index.chair=list[0]}
+// Where one arrives in each room and what the list says of it, where outdoors is planted, and the garden of the cloister.
+if(fs.existsSync(S+'arrive.json')){const d=JSON.parse(fs.readFileSync(S+'arrive.json'));index.floor.list=d.L;index.floor.air='Desde arriba';index.garden=d.G;for(const r of index.rooms)if(d.A[r.id])r.arrive=d.A[r.id].map(v=>+v.toFixed(3))}
+if(fs.existsSync(S+'patio.json'))index.patio=JSON.parse(fs.readFileSync(S+'patio.json'));
 fs.writeFileSync(O+'paseo.json',JSON.stringify(index));console.log('indice',(fs.statSync(O+'paseo.json').size/1e3)|0,'kB')
+// Squeezed once more: the server sends them as they are.
+for(const f of fs.readdirSync(O))if(f.endsWith('.bin')){const d=fs.readFileSync(O+f);if(d[0]!=31||d[1]!=139)fs.writeFileSync(O+f,gzipSync(d,{level:9}))}

@@ -361,7 +361,7 @@ export async function raise(figure) {
     invalidate();
   }
 
-  const canEnter = () => !!walk && !reduced.matches;
+  const canEnter = () => !!walk && !reduced.matches && "DecompressionStream" in window;
   /** Through the cup on the label, into the monastery; and back out of it. */
   async function enter() {
     if (diving > 0) return;
@@ -549,7 +549,7 @@ export async function raise(figure) {
     figure.querySelector(".stage-near").hidden = on;
     canvas.setAttribute("aria-label", on ? says.replace("Intro para acercarse", "Intro para entrar en el monasterio") : says);
   }
-  if (figure.dataset.walk && !reduced.matches)
+  if (figure.dataset.walk && !reduced.matches && "DecompressionStream" in window)
     fetch(`${figure.dataset.walk}paseo.json`, { method: "HEAD" }).then(
       ({ ok }) => {
         if (!ok) return;

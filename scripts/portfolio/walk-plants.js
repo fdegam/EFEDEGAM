@@ -312,3 +312,90 @@ export function garden({ beds, field, ground, keep, side, phone, sun, time, dots
   };
   return { group, cloud: cloud(points, seeds), crop: cloud(crop, sown) };
 }
+
+/**
+ * The garden of the cloister, as in the pictures of the project: tall grass along the boards,
+ * shrubs behind it, some in flower, a few trees, and green that hangs from the cornice.
+ * Of points and nothing else, like the trees outside.
+ * `free`: the soil, a grid of bits (cells of `d` metres from `x`, `y`; `wide` by `deep`); `z`: its height;
+ * `edge`: the cornice, [x0, y0, x1, y1] and its height on each side. A flower's seed is from 60000 on.
+ */
+export function courtyard({ x, y, d, wide, deep, free, z, edge, dots }) {
+  const r = dice(23),
+    bits = Uint8Array.from(atob(free), (c) => c.charCodeAt(0)),
+    soil = (i, j) => i >= 0 && j >= 0 && i < wide && j < deep && (bits[(j * wide + i) >> 3] >> (7 - ((j * wide + i) & 7))) & 1;
+  // How far each cell is from the boards and the walls.
+  const far = new Float32Array(wide * deep), beds = [];
+  for (let j = 0; j < deep; j++) for (let i = 0; i < wide; i++) {
+    if (!soil(i, j)) continue;
+    let near = 1.6;
+    for (let b = -8; b <= 8; b++) for (let a = -8; a <= 8; a++) if (!soil(i + a, j + b)) near = Math.min(near, Math.hypot(a, b) * d);
+    far[j * wide + i] = near;
+    beds.push(j * wide + i);
+  }
+  const p = [], seeds = [];
+  /** So many points of a plant, over its leaves and its stems. */
+  const sow = (s, q, many) => {
+    const c = Math.cos(q.turn), e = Math.sin(q.turn), three = s.index.length / 3;
+    for (let n = 0; n < many * dots; n++) {
+      const t = Math.floor(r() * three) * 3;
+      let u = r(), v = r();
+      if (u + v > 1) (u = 1 - u), (v = 1 - v);
+      const [A, B, C] = [s.index[t] * 3, s.index[t + 1] * 3, s.index[t + 2] * 3], at = (k) => s.p[A + k] + (s.p[B + k] - s.p[A + k]) * u + (s.p[C + k] - s.p[A + k]) * v,
+        X = at(0) * q.wide, Y = at(1) * q.wide, kind = s.k[A];
+      p.push(q.x + c * X - e * Y, q.y + e * X + c * Y, (q.z ?? z) + at(2) * q.tall);
+      seeds.push(kind === 2 ? 60000 + Math.floor(r() * 2500) * 2 : Math.floor(r() * 29000) * 2 + (kind === 1 ? 1 : 0));
+    }
+  };
+  const place = (many, from, to, apart, size) => {
+    const out = [];
+    for (let k = 0; k < many * 30 && out.length < many; k++) {
+      const cell = beds[Math.floor(r() * beds.length)];
+      if (far[cell] < from || far[cell] > to) continue;
+      const q = { x: x + ((cell % wide) + r()) * d, y: y + (Math.floor(cell / wide) + r()) * d, turn: r() * TAU, ...size() };
+      if (out.every((t) => Math.hypot(t.x - q.x, t.y - q.y) > apart)) out.push(q);
+    }
+    return out;
+  };
+  const kinds = (make, spots, many) => spots.forEach((q, i) => sow(make[i % make.length], q, many));
+  const bushes = place(92, 0.45, 9, 0.85, () => ({ wide: 0.95 + 0.5 * r(), tall: 0.8 + 0.8 * r() }));
+  kinds([tree(r, 1700), tree(r, 1700)], place(6, 1.2, 9, 4.6, () => ({ wide: 1 + 0.25 * r(), tall: 1.05 + 0.3 * r() })), 9000);
+  kinds([shrub(r, 520, 0), shrub(r, 520, 0), shrub(r, 520, 0)], bushes, 950);
+  // Flowers in bunches at the end of some branches, on one shrub in three.
+  bushes.forEach((q, i) => {
+    if (i % 3) return;
+    for (let k = 0; k < 9; k++) {
+      const a = r() * TAU, out = (0.2 + 0.4 * r()) * q.wide, up = (0.62 + 0.42 * r()) * q.tall, long = 0.12 + 0.1 * r();
+      for (let n = 0; n < 34 * dots; n++) {
+        const t = r(), w = 0.035 * (1 - t * 0.7), b = r() * TAU;
+        p.push(q.x + Math.cos(a) * (out + t * 0.05) + Math.cos(b) * w, q.y + Math.sin(a) * (out + t * 0.05) + Math.sin(b) * w, z + up + t * long);
+        seeds.push(60000 + Math.floor(r() * 2500) * 2);
+      }
+    }
+  });
+  // Grass, blade by blade: each one a line of points that bends over at its end.
+  const tufts = place(760, 0.12, 0.7, 0.16, () => ({})).concat(place(200, 0.7, 9, 0.4, () => ({})));
+  for (const q of tufts) for (let k = 0; k < 17 * Math.sqrt(dots); k++) {
+    const a = r() * TAU, off = 0.13 * Math.sqrt(r()), tall = 0.55 + 0.6 * r(), lean = 0.06 + 0.42 * r() * r(), c = Math.cos(a), e = Math.sin(a), own = Math.floor(r() * 29000) * 2, many = 13 * Math.sqrt(dots);
+    for (let n = 0; n < many; n++) {
+      const t = (n + r() * 0.6) / many, o = off + lean * tall * t * t;
+      p.push(q.x + c * o, q.y + e * o, z + tall * (t - 0.2 * lean * t * t));
+      seeds.push(own);
+    }
+  }
+  // What hangs from the cornice, thick in some places and none in others: in strings.
+  const [x0, y0, x1, y1] = edge, long = [x1 - x0, deep * d, x1 - x0, deep * d];
+  for (let k = 0; k < 420; k++) {
+    const side = k % 4, a = ((Math.floor(r() * 6) + 0.15 + 0.7 * r() * r()) / 6) * long[side], drop = 0.2 + 1.3 * r() ** 2.4, turn = r() * TAU, sway = 0.05 + 0.08 * r(),
+      foot = [[x0 + a, y0], [x1, y0 + a], [x0 + a, y1], [x0, y0 + a]][side], out = [[0, 1], [-1, 0], [0, -1], [1, 0]][side], top = edge[4 + side];
+    for (let n = 0; n < 44 * drop * dots + 3; n++) {
+      const t = r(), w = 0.045 * r(), b = r() * TAU, off = 0.09 * Math.min(1, t * drop * 5), s = sway * Math.sin(turn + t * drop * 5);
+      p.push(foot[0] + out[0] * off + out[1] * s + Math.cos(b) * w, foot[1] + out[1] * off + out[0] * s + Math.sin(b) * w, top + 0.05 - t * drop);
+      seeds.push(Math.floor(r() * 29000) * 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute("seed", new THREE.Float32BufferAttribute(seeds, 1));
+  return g;
+}
