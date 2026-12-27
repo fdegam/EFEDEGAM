@@ -3,6 +3,7 @@
  * python3 tools/walk/cloud.py MODEL   the cloud of points
  * python3 tools/walk/indoors.py MODEL   what is indoors, for whoever looks from outdoors
  * node --max-old-space-size=8000 tools/walk/pack.mjs MODEL OUT   needs the npm package meshoptimizer
+ * Where there is MODEL/ROOM.new.json, the room was modelled again (pieces.py, light.py) and takes the place of what it stands for.
  * MODEL is a folder outside the repository: m.json, m.bin, rooms.json, floor.json, floor.u16, barr.json and vis/. */
 import fs from 'fs';import {MeshoptEncoder as E,MeshoptSimplifier as Z} from 'meshoptimizer';await E.ready;await Z.ready;
 const S=process.argv[2]+'/',O=process.argv[3]+'/';const m=JSON.parse(fs.readFileSync(S+'m.json')),b=fs.readFileSync(S+'m.bin'),buf=b.buffer.slice(b.byteOffset,b.byteOffset+b.length);
@@ -22,19 +23,27 @@ const mesh=(p,tris,light)=>{const I=new Uint32Array(buf,p.i,p.t),V=new Float32Ar
  const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(const v of ord)for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],V[v*3+j]);hi[j]=Math.max(hi[j],V[v*3+j])}const sc=Math.max(...hi.map((h,j)=>h-lo[j]))/65535||1;
  const P=new Uint16Array(nv*4),L=new Uint8Array(nv*8);ord.forEach((v,k)=>{for(let j=0;j<3;j++)P[k*4+j]=Math.round((V[v*3+j]-lo[j])/sc);const o=oct(N[v*4],N[v*4+1],N[v*4+2]);new Int8Array(P.buffer,k*8+6,2).set(o);for(let j=0;j<3;j++){L[k*8+j]=A[v*4+j];L[k*8+4+j]=B[v*4+j]}if(p.m=='thing')L[k*8+3]=A[v*4+3]});
  return{head:{m:p.m,n:nv,t:idx.length,lo:lo.map(v=>+v.toFixed(4)),sc},streams:[['i',idx,idx.length,4],['p',P,nv,8],...(light?[['l',L,nv,8]]:[])]}};
+// Pieces with a place in the light's image, and where each corner is within its own piece.
+const remade=id=>{const f=S+id+'.new.json';if(!fs.existsSync(f))return null;const j=JSON.parse(fs.readFileSync(f)),raw=fs.readFileSync(S+id+'.new.bin'),at=raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.length),clip=(v,a)=>Math.max(-a,Math.min(a,Math.round(v)));
+ return{light:j.light,hall:j.hall,gone:fs.readFileSync(S+id+'.gone.u8'),meshes:j.meshes.map(q=>{const D=new Float32Array(at,q.v,q.n*13),idx=new Uint32Array(at.slice(q.i,q.i+q.t*4)),[rm,nv]=E.reorderMesh(idx,true,true),lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];
+  for(let v=0;v<q.n;v++)for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],D[v*13+j]);hi[j]=Math.max(hi[j],D[v*13+j])}const up=['node','beam'].includes(q.m)?4:2,sc=Math.max(...hi.map((h,j)=>h-lo[j]))/65535*up||1,P=new Uint16Array(nv*4),L=new Uint8Array(nv*16),U=new Uint16Array(L.buffer),I=new Int16Array(L.buffer);
+  for(let v=0;v<q.n;v++){const k=rm[v];if(k==0xffffffff)continue;const d=D.subarray(v*13,v*13+13);for(let j=0;j<3;j++)P[k*4+j]=Math.round((d[j]-lo[j])/sc);P[k*4+3]=d[10];
+   U[k*8]=clip(d[11]*4095.9,4095)*16;U[k*8+1]=clip(d[12]*4095.9,4095)*16;for(let j=0;j<3;j++)I[k*8+2+j]=clip(d[6+j]*512,8191)*4;U[k*8+5]=clip(d[9]*512,16383)*4;
+   const s=Math.abs(d[3])+Math.abs(d[4])+Math.abs(d[5])||1;let a=d[3]/s,c=d[4]/s;if(d[5]<0){const t=(1-Math.abs(c))*(a<0?-1:1);c=(1-Math.abs(a))*(c<0?-1:1);a=t}I[k*8+6]=clip(a*255,255)*128;I[k*8+7]=clip(c*255,255)*128}
+  return{head:{m:q.m,n:nv,t:idx.length,lo:lo.map(v=>+v.toFixed(4)),sc,made:1},streams:[['i',idx,idx.length,4],['p',P,nv,8],['l',L,nv,16]]}})}};
 const base=[];let T=0;for(const p of m.parts){base.push(T);T+=p.t/3}
 // Indoors, as seen from outdoors through a window or a door: a skin of its own, that the walk writes as code and never as stone.
 const inner=new Uint8Array(fs.readFileSync(S+'inner.u8'));
 const OUT=['sur','norte','oeste','mirador'];
 const within=(c,q,r)=>c.every((v,j)=>v>q[j]-r&&v<q[j+3]+r);
-rooms.forEach((room,l)=>{const s=vis(l),ms=[],own=room.solid.filter(q=>q.join()!=rooms[1].solid[1].join());m.parts.forEach((p,k)=>{if(p.m=='barrel'||p.m=='leaf'||p.m=='trunk'||(p.m=='film'&&!['bodega','primera','laboratorio'].includes(room.id))||(p.m=='shaft'&&room.id!='bodega'))return;
+rooms.forEach((room,l)=>{const s=vis(l),ms=[],anew=remade(room.id),own=room.solid.filter(q=>q.join()!=rooms[1].solid[1].join());m.parts.forEach((p,k)=>{if(p.m=='barrel'||p.m=='leaf'||p.m=='trunk'||(p.m=='film'&&!['bodega','primera','laboratorio'].includes(room.id))||(p.m=='shaft'&&room.id!='bodega'))return;
   const I=new Uint32Array(buf,p.i,p.t),V=new Float32Array(buf,p.p,p.n*3),n=p.t/3,used=new Set(),keep=[],K=v=>`${V[v*3].toFixed(3)},${V[v*3+1].toFixed(3)},${V[v*3+2].toFixed(3)}`;
   const clear=['glass','film','shaft'].includes(p.m)||(['lamp','glow','rail'].includes(p.m)&&!OUT.includes(room.id)),mid=t=>[0,1,2].map(j=>(V[I[t*3]*3+j]+V[I[t*3+1]*3+j]+V[I[t*3+2]*3+j])/3);if(!clear)for(let t=0;t<n;t++)if(s[base[k]+t])for(let j=0;j<3;j++)used.add(K(I[t*3+j]));
   // Seen from here, and here or just beyond the doors.
-  for(let t=0;t<n;t++)if(!(OUT.includes(room.id)&&inner[base[k]+t])&&(clear||s[base[k]+t]||(used.has(K(I[t*3]))&&used.has(K(I[t*3+1]))&&used.has(K(I[t*3+2]))))){const c=mid(t);if((clear?own:room.solid).some(q=>within(c,q,clear?.3:2.4)))keep.push(t)}if(keep.length)ms.push(mesh(p,keep,true))});
- const[list,size]=chunkFile(`${room.id}.bin`,ms);
+  for(let t=0;t<n;t++)if(!anew?.gone[base[k]+t]&&!(OUT.includes(room.id)&&inner[base[k]+t])&&(clear||s[base[k]+t]||(used.has(K(I[t*3]))&&used.has(K(I[t*3+1]))&&used.has(K(I[t*3+2]))))){const c=mid(t);if((clear?own:room.solid).some(q=>within(c,q,clear?.3:2.4)))keep.push(t)}if(keep.length)ms.push(mesh(p,keep,true))});
+ if(anew)ms.unshift(...anew.meshes);const[list,size]=chunkFile(`${room.id}.bin`,ms);
  const near=barr.map(q=>{const e=q[3].map((v,j)=>v-q[2][j]);const ax=e[0]>.86&&e[0]>e[1]&&e[0]>e[2]?0:e[1]>.86&&e[1]>=e[0]&&e[1]>e[2]?1:2;return[...q[2].map((v,j)=>+((v+q[3][j])/2).toFixed(3)),ax]}).filter(c=>!OUT.includes(room.id)&&own.some(q=>within(c.slice(0,3),q,1)));
- const{eyes,at,...head}=room;index.rooms.push({...head,barrels:near,meshes:list,size});console.log(room.id,(size/1e6).toFixed(2),'MB',list.reduce((a,q)=>a+q.t/3,0)|0,'tri',near.length,'barricas')});
+ const{eyes,at,...head}=room;index.rooms.push({...head,...(anew?{light:anew.light,hall:anew.hall}:{}),barrels:near,meshes:list,size});console.log(room.id,(size/1e6).toFixed(2),'MB',list.reduce((a,q)=>a+q.t/3,0)|0,'tri',near.length,'barricas')});
 {const f=fs.readFileSync(S+'floor.u16'),j=JSON.parse(fs.readFileSync(S+'floor.json')),e=E.encodeVertexBufferLevel(new Uint8Array(f.buffer,f.byteOffset,j.n*8),j.n,8,3,0);fs.writeFileSync(O+'suelo.bin',e);index.floor=j;console.log('suelo',(e.length/1e3)|0,'kB')}
 {const ms=[];m.parts.forEach((p,k)=>{if(['barrel','glass','film','shaft','leaf','trunk','lawn','terrain','road'].includes(p.m))return;const keep=[];for(let t=0;t<p.t/3;t++)if(sun.some(q=>q[base[k]+t]))keep.push(t);if(keep.length)ms.push(mesh(p,keep,false))});const[list,size]=chunkFile('sombra.bin',ms);index.shade={meshes:list,size};console.log('sombra',(size/1e6).toFixed(2),'MB',list.reduce((a,q)=>a+q.t/3,0)|0,'tri')}
 {const ms=[],far=new Uint8Array(T);rooms.forEach((room,l)=>{if(OUT.includes(room.id)){const s=vis(l);for(let t=0;t<T;t++)far[t]|=s[t]}});m.parts.forEach((p,k)=>{const keep=[];for(let t=0;t<p.t/3;t++)if(inner[base[k]+t]&&far[base[k]+t])keep.push(t);if(keep.length)ms.push(mesh(p,keep,false))});const[list,size]=chunkFile('dentro.bin',ms);index.inside={meshes:list,size};console.log('dentro',(size/1e6).toFixed(2),'MB',list.reduce((a,q)=>a+q.t/3,0)|0,'tri')}

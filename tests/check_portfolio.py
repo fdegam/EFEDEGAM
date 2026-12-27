@@ -278,6 +278,12 @@ class PortfolioChecks(unittest.TestCase):
         up = walk([], 4)
         self.assertEqual(up['room'], 'primera')
         self.assertGreater(self.page.evaluate('__walk.me.z'), 4.5)
+        # The room modelled again piece by piece brings its light in an image, and looks at itself once for what shines.
+        name.click()
+        rooms.get_by_role('button', name='Bodega').click()
+        self.page.wait_for_function("__walk.rooms.find(r => r.id === 'bodega').group", timeout=60000)
+        self.assertEqual(walk([], 4)['room'], 'bodega')
+        self.assertTrue(self.page.evaluate("() => { const { rooms, draw } = __walk, room = rooms.find(r => r.id === 'bodega'); draw(); return !!room.cube && !room.lit && room.glow.image.width === 2048; }"))
         # Up to the view one arrived from, where the list still opens; and down into the place one chooses.
         name.click()
         rooms.get_by_role('button', name='Desde arriba').click()

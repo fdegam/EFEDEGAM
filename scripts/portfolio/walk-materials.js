@@ -6,7 +6,7 @@
  */
 import * as THREE from "../../vendor/three/build/three.module.min.js";
 
-const NOISE =`
+export const NOISE =`
 float hh(vec3 p){p=fract(p*vec3(.1031,.1030,.0973)+.013);p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
 float ns(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(hh(i),hh(i+vec3(1,0,0)),f.x),mix(hh(i+vec3(0,1,0)),hh(i+vec3(1,1,0)),f.x),f.y),mix(mix(hh(i+vec3(0,0,1)),hh(i+vec3(1,0,1)),f.x),mix(hh(i+vec3(0,1,1)),hh(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fb(vec3 p){return .5*ns(p)+.25*ns(p*2.1)+.15*ns(p*4.3)+.1*ns(p*9.1);}
@@ -93,7 +93,7 @@ const INKS = [
 ];
 PATTERN.thing = `int k=int(ink+.5);c=INKS[k];float amber=step(2.5,ink)*step(ink,5.5);c*=.86+.2*ns(wp*vec3(70.,70.,9.))+.1*ns(wp*11.);shines=c*amber*.16;`;
 
-const COLOUR = {
+export const COLOUR = {
   thing: [0.5, 0.5, 0.5],
   terrain: [0.17, 0.17, 0.075], road: [0.36, 0.3, 0.22], earth: [0.25, 0.18, 0.12], grass: [0.075, 0.115, 0.018],
   kalwall: [0.8, 0.78, 0.75], glass: [0.8, 0.9, 0.9], steel: [0.06, 0.055, 0.05], beam: [0.5, 0.33, 0.21],

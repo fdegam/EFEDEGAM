@@ -1,6 +1,7 @@
 import * as THREE from "../../vendor/three/build/three.module.min.js";
 import { MeshoptDecoder } from "../../vendor/three/addons/libs/meshopt_decoder.module.js";
 import { material, SHEETS, skin, grove } from "./walk-materials.js";
+import { dress, nothing } from "./walk-finish.js";
 
 /**
  * The walk through the monastery, free: whoever enters goes wherever they like,
@@ -30,6 +31,7 @@ export function prepare(base) {
     MeshoptDecoder.ready,
   ]).then(([json]) => {
     json.files = [];
+    json.base = base;
     json.file = (name) => (json.files[name] ??= fetch(base + name).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(name)))));
     for (const name of ["sur.bin", "suelo.bin", "sombra.bin", "nube1.bin"]) json.file(name).catch(() => delete json.files[name]);
     return json;
@@ -409,6 +411,18 @@ export async function enter(base) {
     g.setAttribute("position", new THREE.InterleavedBufferAttribute(p, 3, 0, true));
     if (mesh.l) {
       g.setAttribute("bent", new THREE.InterleavedBufferAttribute(p, 1, 3, true));
+      if (mesh.made) {
+        // Its place in the light's image, where it is in its own piece, how tall that stone is, and where it faces.
+        const b = unpack(bytes, mesh, "l", mesh.n, 16),
+          u = new THREE.InterleavedBuffer(new Uint16Array(b), 8),
+          i = new THREE.InterleavedBuffer(new Int16Array(b), 8);
+        g.setAttribute("map", new THREE.InterleavedBufferAttribute(u, 2, 0, true));
+        g.setAttribute("inner", new THREE.InterleavedBufferAttribute(i, 3, 2, true));
+        g.setAttribute("tall", new THREE.InterleavedBufferAttribute(u, 1, 5, true));
+        g.setAttribute("turn", new THREE.InterleavedBufferAttribute(i, 2, 6, true));
+        g.setIndex(new THREE.BufferAttribute(new Uint32Array(unpack(bytes, mesh, "i", mesh.t, 4)), 1));
+        return g;
+      }
       const l = new THREE.InterleavedBuffer(new Uint8Array(unpack(bytes, mesh, "l", mesh.n, 8)), 8);
       g.setAttribute("la", new THREE.InterleavedBufferAttribute(l, 4, 0, true));
       g.setAttribute("lb", new THREE.InterleavedBufferAttribute(l, 4, 4, true));
@@ -435,15 +449,60 @@ export async function enter(base) {
     group: null,
     asked: false,
   }));
+  // The light of a room that was modelled again, and the room itself as it is reflected.
+  const lightOf = (room) =>
+    new THREE.TextureLoader().loadAsync(`${json.base}${room.id}.webp`).then((light) => {
+      light.flipY = true;
+      light.generateMipmaps = true;
+      light.minFilter = THREE.LinearMipmapLinearFilter;
+      light.anisotropy = phone ? 1 : 4;
+      const [x0, y0, z0, x1, y1, z1] = room.hall;
+      return {
+        light: { value: light },
+        power: { value: room.light },
+        mirror: { value: nothing },
+        shine: { value: 0 },
+        probe: { value: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, z0 + 3.9) },
+        lo: { value: new THREE.Vector3(x0, y0, z0) },
+        hi: { value: new THREE.Vector3(x1, y1, z1) },
+      };
+    });
+  // It is looked at once, from its middle, when it is first shown: that is what its steel and its varnish give back.
+  function look(room) {
+    const { lit, group } = room,
+      cube = new THREE.WebGLCubeRenderTarget(phone ? 64 : 128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }),
+      eye = new THREE.CubeCamera(0.1, 4000, cube),
+      shown = scene.children.map((o) => o.visible),
+      among = root.children.map((o) => o.visible),
+      was = [group.visible, lamp.value, daylight.value];
+    for (const o of scene.children) if (!o.isLight && o !== root && o !== sky) o.visible = false;
+    for (const o of root.children) o.visible = o === group || o.castShadow;
+    lamp.value = 0;
+    daylight.value = 1;
+    root.visible = sky.visible = group.visible = true;
+    const [x, y, z] = lit.probe.value;
+    eye.position.set(x, z, -y);
+    sky.position.copy(eye.position);
+    eye.updateMatrixWorld();
+    eye.update(renderer, scene);
+    scene.children.forEach((o, k) => (o.visible = shown[k]));
+    root.children.forEach((o, k) => (o.visible = among[k]));
+    [group.visible, lamp.value, daylight.value] = was;
+    lit.mirror.value = cube.texture;
+    lit.shine.value = 1;
+    room.lit = null;
+    room.cube = cube;
+  }
   function load(i) {
     const room = rooms[i];
     if (room.asked) return;
     room.asked = true;
-    json.file(`${room.id}.bin`).then((bytes) => {
+    Promise.all([json.file(`${room.id}.bin`), room.light ? lightOf(room) : null]).then(([bytes, lit]) => {
       if (closed) return;
       const group = new THREE.Group();
       for (const mesh of room.meshes) {
-        const o = place(shape(bytes, mesh), material(mesh.m, { sun: json.sun, lamp, time, packed: { corner: new THREE.Vector3(...mesh.lo), size: mesh.sc * 65535 } }), mesh);
+        const packed = { corner: new THREE.Vector3(...mesh.lo), size: mesh.sc * 65535 };
+        const o = place(shape(bytes, mesh), mesh.made ? dress(mesh.m, { sun: json.sun, lamp, time, packed, room: lit, phone }) : material(mesh.m, { sun: json.sun, lamp, time, packed }), mesh);
         o.receiveShadow = true;
         group.add(o);
         if (!thin.has(mesh.m)) {
@@ -473,6 +532,8 @@ export async function enter(base) {
       delete json.files[`${room.id}.bin`]; // it is on the graphics card now
       return ready.then(() => {
         room.group = group;
+        room.lit = lit;
+        room.glow = lit?.light.value;
         outdoors();
       });
     }).catch(() => {
@@ -1132,6 +1193,7 @@ export async function enter(base) {
     U.me.value.copy(camera.position);
     U.me.value.y -= 1.2;
     U.along.value.set(+(rooms[me.room]?.axis === "x"), 0, +(rooms[me.room]?.axis !== "x"));
+    for (const room of rooms) if (room.lit && room.group.visible) look(room);
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(veil);
@@ -1330,6 +1392,7 @@ export async function enter(base) {
     closed = true;
     cancelAnimationFrame(frame);
     listen.abort();
+    for (const room of rooms) room.cube?.dispose(), room.glow?.dispose();
     scene.traverse((o) => {
       o.geometry?.dispose();
       o.material?.dispose?.();
