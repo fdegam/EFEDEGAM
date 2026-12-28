@@ -113,7 +113,7 @@ export const COLOUR = {
   stone: [0.56, 0.465, 0.365], film: [0.88, 0.87, 0.85], shaft: [1, 1, 1], node: [0.82, 0.81, 0.78], tank: [0.42, 0.4, 0.38],
   lawn: [0.06, 0.1, 0.015], lamp: [0.34, 0.335, 0.325], glow: [0.34, 0.335, 0.325],
   pipe: [0.5, 0.43, 0.36], spiral: [0.27, 0.255, 0.24], rail: [0.56, 0.41, 0.27], inox: [0.62, 0.61, 0.59], tyre: [0.035, 0.034, 0.033], rim: [0.55, 0.54, 0.5], iron: [0.09, 0.088, 0.085], paint: [0.05, 0.16, 0.075],
-  rubble: [0.56, 0.465, 0.365], drum: [0.5, 0.47, 0.43], chair: [0.055, 0.053, 0.051],
+  rubble: [0.56, 0.465, 0.365], drum: [0.5, 0.47, 0.43], cart: [0.06, 0.055, 0.05], chair: [0.055, 0.053, 0.051],
   ply: [0.7, 0.54, 0.37], arch: [0.29, 0.15, 0.095], cask: [0.4, 0.2, 0.1],
 };
 
@@ -128,7 +128,8 @@ export function material(name, { sun, lamp, time, packed }) {
   const made = new THREE.MeshLambertMaterial({ color: new THREE.Color(...COLOUR[name]), side: THREE.DoubleSide });
   if (name === "shaft") Object.assign(made, { transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
   if (name === "film") Object.assign(made, { transparent: true, depthWrite: false });
-  if (name === "glass") Object.assign(made, { transparent: true, opacity: 0.18, depthWrite: false });
+  // What is code behind a pane is still code: the fourth channel stays as it was.
+  if (name === "glass") Object.assign(made, { transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
   const m = { sun },
     p = { m: name },
     metal = ["metal", "tank", "spiral", "lamp", "glow", "inox"].includes(name);
@@ -193,7 +194,7 @@ export function grove({ sun, time, unit, share, room = null }) {
   return new THREE.ShaderMaterial({
     uniforms: { sun: { value: sun }, time, unit, ...room },
     vertexShader: `
-      attribute float seed;${room ? "uniform vec3 from;uniform float front;" : ""}
+      attribute float seed;${room ? "uniform vec3 from;uniform float front,foot;" : ""}
       uniform float time, unit;
       varying vec3 tint;
       varying float bark;
@@ -218,9 +219,9 @@ export function grove({ sun, time, unit, share, room = null }) {
         vec3 s=lit*(.13+.22*r2*r2+.55*step(.86,beat)*r2+.95*scan*(.3+r2));
         vec3 leaf=mix(vec3(.010,.055,.018),vec3(.035,.17,.045),r1)+s*s*1.5+s*.35;
         vec3 stem=mix(vec3(.10,.075,.045),vec3(.26,.19,.11),r2)*(1.+1.2*scan);
-        tint=mix(leaf,stem,wood);tint*=1.-loose*fall*fall;bark=wood;
+        tint=mix(leaf,stem,wood);tint*=(1.-loose*fall*fall)*(1.-1.9*min(fract(seed),.49));bark=wood;
         ${room ? `if(w>59999.){tint=mix(vec3(.20,.045,.24),vec3(.62,.24,.66),r2)*(.8+.9*scan);}
-        else tint*=mix(.22,.8,smoothstep(-1.6,-.5,p.y));` : ""}
+        else tint*=mix(.22,.8,smoothstep(0.,1.1,p.y-foot));` : ""}
         if(far<.5${room ? "||distance(p.xyz,from)>front" : ""})gl_Position=vec4(2.,2.,2.,1.);
       }`,
     // Leaves are small squares, as the grass is written; the wood, round.

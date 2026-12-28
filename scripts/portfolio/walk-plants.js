@@ -1,7 +1,7 @@
 /**
- * The garden of the apiary: tall grass by the boards, ferns, shrubs, some flowers
- * and small trees of several stems. All of it grown here from a few seeds; nothing
- * to download. Up is +z, as in the rest of the monastery.
+ * What grows in the gardens and by the gate: tall grass, shrubs, some flowers, small trees of
+ * several stems and cypresses. All of it grown here from a few seeds, as points; nothing to
+ * download. Up is +z, as in the rest of the monastery.
  */
 import * as THREE from "../../vendor/three/build/three.module.min.js";
 
@@ -72,40 +72,6 @@ function sprout() {
   };
 }
 
-function grass(r, blades) {
-  const s = sprout();
-  for (let i = 0; i < blades; i++) {
-    const a = r() * TAU, off = 0.17 * Math.sqrt(r()), tall = 0.55 + 0.5 * r(), lean = 0.08 + 0.5 * r() * r(), w = 0.006 + 0.005 * r(), tone = r(),
-      b = a + (r() - 0.5) * 1.6, x = Math.cos(a) * off, y = Math.sin(a) * off, sx = -Math.sin(b), sy = Math.cos(b);
-    let l, m;
-    for (let j = 0; j < 4; j++) {
-      const t = j / 3, h = tall * (t - 0.18 * lean * t * t), o = lean * tall * t * t, wide = w * (1 - t * 0.55);
-      const c = [x + Math.cos(b) * o, y + Math.sin(b) * o, h], stir = t * t;
-      if (j === 3) {
-        const e = s.put(...c, Math.cos(b) * 0.7, Math.sin(b) * 0.7, 0.7, 0, stir, tone);
-        s.index.push(l, m, e);
-      } else {
-        const e = s.put(c[0] + sx * wide, c[1] + sy * wide, h, sx * 0.5 + Math.cos(b) * 0.6, sy * 0.5 + Math.sin(b) * 0.6, 0.6, 0, stir, tone),
-          f = s.put(c[0] - sx * wide, c[1] - sy * wide, h, -sx * 0.5 + Math.cos(b) * 0.6, -sy * 0.5 + Math.sin(b) * 0.6, 0.6, 0, stir, tone);
-        if (j) s.index.push(l, m, e, e, m, f);
-        [l, m] = [e, f];
-      }
-    }
-  }
-  return s;
-}
-function fern(r, fronds) {
-  const s = sprout();
-  for (let i = 0; i < fronds; i++) {
-    const a = (i / fronds) * TAU + r() * 0.5, long = 0.6 + 0.35 * r(), rise = 0.75 + 0.5 * r(), tone = r(), c = Math.cos(a), d = Math.sin(a), many = 13;
-    for (let j = 1; j <= many; j++) {
-      const t = j / many, o = long * t, h = long * (rise * t - 1.0 * t * t), size = 0.17 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.12));
-      for (const q of [1, -1]) s.leaf([c * o, d * o, 0.04 + h], [c * 0.45 - d * q, d * 0.45 + c * q, -0.25], size, size * 0.3, 0, t * 0.6, tone * 0.6 + 0.4 * t);
-    }
-    s.stem([0, 0.33, 0.66, 1].map((t) => [c * long * t, d * long * t, 0.04 + long * (rise * t - t * t)]), [0.007, 0.005, 0.004, 0.002], 3, 0.6);
-  }
-  return s;
-}
 function shrub(r, leaves, bloom) {
   const s = sprout(), twigs = [];
   for (let i = 0; i < 9; i++) {
@@ -120,17 +86,6 @@ function shrub(r, leaves, bloom) {
     o[0] += Math.cos(b) * w; o[1] += Math.sin(b) * w; o[2] += (r() - 0.4) * 0.2;
     const flower = r() < bloom && t > 2;
     s.leaf(o, [Math.cos(b), Math.sin(b), 0.5 - r()], flower ? 0.04 : 0.06 + 0.05 * r(), flower ? 0.045 : 0.032, flower ? 2 : 0, 0.2 + 0.15 * t, r(), r() * 2 - 1);
-  }
-  return s;
-}
-function spikes(r, many) {
-  const s = sprout();
-  for (let i = 0; i < many; i++) {
-    const a = r() * TAU, o = 0.13 * Math.sqrt(r()), lean = 0.12 + 0.25 * r(), h = 0.38 + 0.25 * r(), c = Math.cos(a), d = Math.sin(a), tone = r();
-    const at = (t) => [c * (o + lean * t * t), d * (o + lean * t * t), h * t];
-    s.leaf([c * o, d * o, 0], [c * 0.6, d * 0.6, 1], 0.2, 0.014, 0, 0.3, tone);
-    s.stem([at(0), at(0.6), at(1)], [0.003, 0.0025, 0.002], 3, 0.8);
-    for (let j = 0; j < 5; j++) s.leaf(at(0.66 + j * 0.085), [Math.cos(j * 2.4 + a), Math.sin(j * 2.4 + a), 0.9], 0.03, 0.024, 2, 0.8, tone);
   }
   return s;
 }
@@ -167,145 +122,11 @@ function tree(r, leaves) {
   return s;
 }
 
-/**
- * The plants of `garden`, ready to be drawn.
- */
-export function planted(plants, { sun, time }) {
-  const group = new THREE.Group(),
-    look = new THREE.ShaderMaterial({
-      side: THREE.DoubleSide,
-      uniforms: { time, sun: { value: sun } },
-      vertexShader: /* glsl */ `
-        attribute vec3 what;
-        attribute vec4 where, how;
-        uniform float time;
-        varying vec3 n, at, w3;
-        varying vec3 kind;
-        varying float own;
-        void main() {
-          float c = cos(where.w), s = sin(where.w);
-          mat2 turn = mat2(c, s, -s, c);
-          vec3 p = position * vec3(how.xx, how.y);
-          p.xy = turn * p.xy;
-          // It leans away from the boards, and the air comes in waves.
-          p.xy += how.zw * p.z * p.z;
-          vec3 g = where.xyz + p;
-          float air = sin(time * .9 + g.x * .8 + g.y * .5) + .5 * sin(time * 2.3 + g.x * 2.1 - g.y * 1.7 + what.z * 6.);
-          g.xy += air * what.y * vec2(.022, .015);
-          n = vec3(turn * normal.xy, normal.z);
-          at = g;
-          w3 = position;
-          kind = what;
-          own = fract(sin(dot(where.xy, vec2(12.99, 78.2))) * 43758.5);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(g, 1.);
-          n = mat3(modelMatrix) * n;
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 sun;
-        varying vec3 n, at, w3, kind;
-        varying float own;
-        void main() {
-          vec3 m = normalize(n);
-          float wood = step(.5, kind.x) * step(kind.x, 1.5), bloom = step(1.5, kind.x);
-          float up = .5 + .5 * m.y, tall = clamp((at.z - 1.9) / 1.1, 0., 1.);
-          // Among the leaves, down at the foot, hardly any light comes.
-          float open = mix(.10, 1., tall * tall * (3. - 2. * tall)) * mix(.62, 1., clamp((at.z - 2.6) / 3., 0., 1.));
-          vec3 deep = mix(vec3(.022, .050, .020), vec3(.060, .115, .030), kind.z);
-          deep = mix(deep, mix(vec3(.030, .075, .045), vec3(.105, .130, .032), kind.z), own);
-          vec3 c = mix(deep, vec3(.115, .080, .055), wood);
-          c = mix(c, mix(vec3(.34, .24, .52), vec3(.80, .74, .62), step(.55, own)), bloom);
-          // The skylights above, what goes through a leaf, and the warm lamps.
-          float through = (1. - wood) * pow(clamp(1. - abs(dot(m, normalize(cameraPosition - vec3(at.x, at.z, -at.y)))), 0., 1.), 2.);
-          vec3 light = vec3(.95, 1., 1.05) * (.35 + .95 * up) * open;
-          float beam = .5 + .5 * sin(at.x * 1.3 + at.z * .7) * sin(at.y * 1.1 - at.z * .5);
-          light += vec3(1.5, 1.2, .8) * open * smoothstep(.45, .9, beam) * (abs(dot(m, sun)) * .8 + through * .7);
-          light += vec3(1., .62, .32) * .32 * exp(-abs(abs(at.y - 55.1) - 1.1) * 1.4) * exp(-max(at.z - 2., 0.) * 1.6);
-          gl_FragColor = vec4(c * light * 2.3, 1.);
-        }`,
-    });
-  for (const { position, normal, what, index, where, how } of plants) {
-    const g = new THREE.InstancedBufferGeometry();
-    for (const [name, data, size] of [["position", position, 3], ["normal", normal, 3], ["what", what, 3]]) g.setAttribute(name, new THREE.BufferAttribute(data, size));
-    g.setIndex(new THREE.BufferAttribute(index, 1));
-    g.setAttribute("where", new THREE.InstancedBufferAttribute(where, 4));
-    g.setAttribute("how", new THREE.InstancedBufferAttribute(how, 4));
-    g.instanceCount = where.length / 4;
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
-    const mesh = new THREE.Mesh(g, look);
-    mesh.frustumCulled = false;
-    group.add(mesh);
-  }
-  return group;
-}
-
-/**
- * `beds`: where it grows, [x0, y0, x1, y1]; `z`: its height; `keep`: what must stay clear, [x, y, reach].
- * `field`: the bushes outside, [x, y, z, reach]. Gives back the plants, the same plants as
- * points for when one looks from afar, and the bushes, which are always points: all of
- * it plain numbers, so that they can be grown aside.
- */
-export function garden({ beds, field, z: ground, keep, side, phone, dots }) {
+/** The bushes of the field: `field`, what each is, [x, y, z, reach]. Of points, round and in rows. */
+export function field({ field: rows, dots }) {
   const r = dice(7),
-    group = [];
-  const free = (x, y, reach) => keep.every(([a, b, q]) => Math.hypot(x - a, y - b) > q + reach);
-  const points = [], seeds = [];
-  const wood = (v) => v * 2 + 1;
-  function plant(kinds, spots) {
-    kinds.forEach((s, i) => {
-      const mine = spots.filter((_, j) => j % kinds.length === i);
-      if (!mine.length) return;
-      const g = s.done(),
-        where = new Float32Array(mine.length * 4),
-        how = new Float32Array(mine.length * 4);
-      mine.forEach((q, j) => {
-        where.set([q.x, q.y, ground - 0.03, q.turn], j * 4);
-        how.set([q.wide, q.tall, 0, q.lean ?? 0], j * 4);
-        for (let e = 0; e < q.dots * dots; e++) {
-          const v = Math.floor(r() * (s.p.length / 3)), c = Math.cos(q.turn), d = Math.sin(q.turn), x = s.p[v * 3] * q.wide, y = s.p[v * 3 + 1] * q.wide, z = s.p[v * 3 + 2] * q.tall;
-          points.push(q.x + c * x - d * y, q.y + d * x + c * y + (q.lean ?? 0) * z * z, where[j * 4 + 2] + z);
-          seeds.push(s.k[v * 3] === 1 ? wood(Math.floor(r() * 30000)) : Math.floor(r() * 30000) * 2);
-        }
-      });
-      group.push({ ...g, where, how });
-    });
-  }
-  const few = phone ? 0.42 : 1,
-    anywhere = (reach) => {
-      for (let i = 0; i < 40; i++) {
-        const [x0, y0, x1, y1] = beds[r() < 0.5 ? 0 : 1], x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0);
-        if (free(x, y, reach)) return [x, y];
-      }
-      return null;
-    };
-  // The trees first, apart from one another; each keeps the others off its foot.
-  const trees = [];
-  for (let i = 0; i < 400 && trees.length < 11; i++) {
-    const q = anywhere(0.5);
-    if (q && Math.abs(q[1] - side) > 1.9 && trees.every((t) => Math.hypot(t.x - q[0], t.y - q[1]) > 2.7)) trees.push({ x: q[0], y: q[1], turn: r() * TAU, wide: 0.9 + 0.3 * r(), tall: 1 + 0.45 * r(), dots: 420 });
-  }
-  plant([tree(r, phone ? 900 : 2300), tree(r, phone ? 900 : 2300)], trees);
-  const shrubs = [];
-  for (let i = 0; i < 700 && shrubs.length < 84 * (phone ? 0.6 : 1); i++) {
-    const q = anywhere(0.4);
-    if (q && Math.abs(q[1] - side) > 1.75 && shrubs.every((t) => Math.hypot(t.x - q[0], t.y - q[1]) > 0.72)) shrubs.push({ x: q[0], y: q[1], turn: r() * TAU, wide: 0.9 + 0.6 * r(), tall: 0.8 + 0.8 * r(), dots: 60 });
-  }
-  plant([shrub(r, phone ? 170 : 330, 0), shrub(r, phone ? 170 : 330, 0.12), shrub(r, phone ? 170 : 330, 0)], shrubs);
-  const low = (many, near, make) => Array.from({ length: Math.round(many * few) }, () => {
-    const q = anywhere(0.12);
-    return q && Math.abs(q[1] - side) > near ? make(q) : null;
-  }).filter(Boolean);
-  plant([fern(r, phone ? 7 : 10), fern(r, phone ? 7 : 10)], low(110, 1.5, ([x, y]) => ({ x, y, turn: r() * TAU, wide: 0.7 + 0.6 * r(), tall: 0.8 + 0.6 * r(), dots: 14 })));
-  plant([spikes(r, phone ? 9 : 16)], low(80, 1.35, ([x, y]) => ({ x, y, turn: r() * TAU, wide: 1 + 0.4 * r(), tall: 1 + 0.4 * r(), dots: 6 })));
-  // Grass everywhere, and thick along the boards.
-  const [x0, , x1] = beds[0], turf = low(430, 1.2, ([x, y]) => ({ x, y, turn: r() * TAU, wide: 1 + 0.5 * r(), tall: 0.6 + 0.6 * r(), dots: 4 }));
-  for (let i = 0, many = 420 * few; i < many; i++) {
-    const q = i % 2 ? 1 : -1, x = x0 + r() * (x1 - x0), y = side + q * (1.24 + 0.55 * r() * r());
-    if (free(x, y, 0.05)) turf.push({ x, y, turn: r() * TAU, wide: 1 + 0.4 * r(), tall: 0.7 + 0.45 * r(), lean: q * 0.12, dots: 4 });
-  }
-  plant([grass(r, phone ? 26 : 44), grass(r, phone ? 26 : 44), grass(r, phone ? 26 : 44)], turf);
-  // The field outside: round bushes in rows, of nothing but points.
-  const crop = [], sown = [];
-  for (const [x, y, z, wide] of field) {
+    crop = [], sown = [];
+  for (const [x, y, z, wide] of rows) {
     const tall = wide * (1.15 + 0.5 * r()), lobes = Array.from({ length: 5 }, () => [r() * TAU, 0.45 + 0.5 * r()]);
     for (let i = 0; i < 210 * dots; i++) {
       const a = r() * TAU, h = r() ** 0.8, bark = r() < 0.1;
@@ -315,19 +136,20 @@ export function garden({ beds, field, z: ground, keep, side, phone, dots }) {
       sown.push(Math.floor(r() * 30000) * 2 + (bark ? 1 : 0));
     }
   }
-  const cloud = (p, s) => ({ position: new Float32Array(p), seed: new Float32Array(s) });
-  return { plants: group, cloud: cloud(points, seeds), crop: cloud(crop, sown) };
+  return { position: new Float32Array(crop), seed: new Float32Array(sown) };
 }
 
 /**
- * The garden of the cloister, as in the pictures of the project: tall grass along the boards,
- * shrubs behind it, some in flower, a few trees, and green that hangs from the cornice.
+ * A garden of the monastery (the cloister, the entrance, the apiary), as in the pictures of the
+ * project: tall grass along the boards, shrubs behind it, some in flower, a few trees, and, where
+ * there is a cornice, green that hangs from it.
  * Of points and nothing else, like the trees outside.
  * `free`: the soil, a grid of bits (cells of `d` metres from `x`, `y`; `wide` by `deep`); `z`: its height;
+ * `trees`: how many, how far from boards and walls, how far from one another, their size;
  * `edge`: the cornice, [x0, y0, x1, y1] and its height on each side. A flower's seed is from 60000 on.
  */
-export function courtyard({ x, y, d, wide, deep, free, z, edge, dots }) {
-  const r = dice(23),
+export function plot({ x, y, d, wide, deep, free, z, edge, seed, trees: [many, off, apart, size], dots }) {
+  const r = dice(seed),
     bits = Uint8Array.from(atob(free), (c) => c.charCodeAt(0)),
     soil = (i, j) => i >= 0 && j >= 0 && i < wide && j < deep && (bits[(j * wide + i) >> 3] >> (7 - ((j * wide + i) & 7))) & 1;
   // How far each cell is from the boards and the walls.
@@ -339,7 +161,7 @@ export function courtyard({ x, y, d, wide, deep, free, z, edge, dots }) {
     far[j * wide + i] = near;
     beds.push(j * wide + i);
   }
-  const p = [], seeds = [];
+  const p = [], seeds = [], fill = (beds.length * d * d) / 158.7; // as much as in the cloister, to the metre
   /** So many points of a plant, over its leaves and its stems. */
   const sow = (s, q, many) => {
     const c = Math.cos(q.turn), e = Math.sin(q.turn), three = s.index.length / 3;
@@ -364,8 +186,8 @@ export function courtyard({ x, y, d, wide, deep, free, z, edge, dots }) {
     return out;
   };
   const kinds = (make, spots, many) => spots.forEach((q, i) => sow(make[i % make.length], q, many));
-  const bushes = place(92, 0.45, 9, 0.85, () => ({ wide: 0.95 + 0.5 * r(), tall: 0.8 + 0.8 * r() }));
-  kinds([tree(r, 1700), tree(r, 1700)], place(6, 1.2, 9, 4.6, () => ({ wide: 1 + 0.25 * r(), tall: 1.05 + 0.3 * r() })), 9000);
+  const bushes = place(92 * fill, Math.min(0.45, off), 9, 0.85, () => ({ wide: 0.95 + 0.5 * r(), tall: 0.8 + 0.8 * r() }));
+  kinds([tree(r, 1700), tree(r, 1700)], place(many, off, 9, apart, () => ({ wide: size * (1 + 0.25 * r()), tall: 1.05 + 0.3 * r() })), 9000 * size);
   kinds([shrub(r, 520, 0), shrub(r, 520, 0), shrub(r, 520, 0)], bushes, 950);
   // Flowers in bunches at the end of some branches, on one shrub in three.
   bushes.forEach((q, i) => {
@@ -380,7 +202,7 @@ export function courtyard({ x, y, d, wide, deep, free, z, edge, dots }) {
     }
   });
   // Grass, blade by blade: each one a line of points that bends over at its end.
-  const tufts = place(760, 0.12, 0.7, 0.16, () => ({})).concat(place(200, 0.7, 9, 0.4, () => ({})));
+  const tufts = place(760 * fill, 0.12, 0.7, 0.16, () => ({})).concat(place(200 * fill, 0.7, 9, 0.4, () => ({})));
   for (const q of tufts) for (let k = 0; k < 17 * Math.sqrt(dots); k++) {
     const a = r() * TAU, off = 0.13 * Math.sqrt(r()), tall = 0.55 + 0.6 * r(), lean = 0.06 + 0.42 * r() * r(), c = Math.cos(a), e = Math.sin(a), own = Math.floor(r() * 29000) * 2, many = 13 * Math.sqrt(dots);
     for (let n = 0; n < many; n++) {
@@ -390,14 +212,78 @@ export function courtyard({ x, y, d, wide, deep, free, z, edge, dots }) {
     }
   }
   // What hangs from the cornice, thick in some places and none in others: in strings.
-  const [x0, y0, x1, y1] = edge, long = [x1 - x0, deep * d, x1 - x0, deep * d];
-  for (let k = 0; k < 420; k++) {
+  const [x0, y0, x1, y1] = edge ?? [], long = [x1 - x0, deep * d, x1 - x0, deep * d];
+  for (let k = 0; edge && k < 420; k++) {
     const side = k % 4, a = ((Math.floor(r() * 6) + 0.15 + 0.7 * r() * r()) / 6) * long[side], drop = 0.2 + 1.3 * r() ** 2.4, turn = r() * TAU, sway = 0.05 + 0.08 * r(),
       foot = [[x0 + a, y0], [x1, y0 + a], [x0 + a, y1], [x0, y0 + a]][side], out = [[0, 1], [-1, 0], [0, -1], [1, 0]][side], top = edge[4 + side];
     for (let n = 0; n < 44 * drop * dots + 3; n++) {
       const t = r(), w = 0.045 * r(), b = r() * TAU, off = 0.09 * Math.min(1, t * drop * 5), s = sway * Math.sin(turn + t * drop * 5);
       p.push(foot[0] + out[0] * off + out[1] * s + Math.cos(b) * w, foot[1] + out[1] * off + out[0] * s + Math.sin(b) * w, top + 0.05 - t * drop);
       seeds.push(Math.floor(r() * 29000) * 2);
+    }
+  }
+  return { position: new Float32Array(p), seed: new Float32Array(seeds) };
+}
+
+/**
+ * The trees by the gate: `trees`, what each is, its foot [x, y, z], how tall and how wide.
+ * A cypress is a bundle of plumes that all go up, close to one another; of points too. What is
+ * deeper within, or lower on a plume, gets less light: that goes in what is left of its number.
+ */
+export function avenue({ trees, dots }) {
+  const r = dice(41), p = [], seeds = [];
+  const put = (x, y, z, bark, shade) => {
+    p.push(x, y, z);
+    seeds.push(Math.floor(r() * 29000) * 2 + bark + Math.min(0.48, Math.max(0, shade) * 0.48));
+  };
+  for (const [kind, x, y, z, tall, wide] of trees) {
+    if (kind === "cypress") {
+      const lean = [0.02 * (r() - 0.5), 0.02 * (r() - 0.5)], bulge = [r() * TAU, r() * TAU],
+        // How far out it goes at each height: slender foot, widest at a third, and a long point.
+        out = (h, a) => (wide / 2) * Math.min(1, 0.42 + h * 3.4) * Math.pow(1 - h, 0.66) * 1.16 * (1 + 0.10 * Math.sin(a * 2 + bulge[0] + h * 5) + 0.07 * Math.sin(a * 5 + bulge[1] - h * 9)),
+        plumes = Math.round(26 * tall * Math.sqrt(wide));
+      for (let k = 0; k < plumes; k++) {
+        const h0 = 0.03 + 0.9 * Math.pow(r(), 1.25), a = r() * TAU, long = Math.min((0.10 + 0.09 * r()) * (1.15 - 0.6 * h0) * 1.3, 1.02 - h0), off = 0.82 + 0.26 * r(), thick = wide * (0.075 + 0.05 * r()),
+          many = Math.round(1100 * long * dots);
+        for (let n = 0; n < many; n++) {
+          const t = Math.pow(r(), 0.85), h = h0 + long * t, R = out(Math.min(h, 0.995), a) * off * (0.80 + 0.2 * Math.sin(Math.min(1, t * 1.5) * Math.PI * 0.5)), w = thick * (1 - 0.86 * t) * Math.sqrt(r()), b = r() * TAU,
+            ox = Math.cos(a) * R + Math.cos(b) * w, oy = Math.sin(a) * R + Math.sin(b) * w, up = h * tall;
+          // Dark where it leaves the trunk and between plumes, clear at its tip.
+          put(x + ox + lean[0] * up, y + oy + lean[1] * up, z + up, 0, 0.92 - 0.75 * t - 0.25 * (Math.cos(b - a) * w) / thick);
+        }
+      }
+      // What is within: nothing goes through to the other side.
+      for (let n = 0; n < 420 * tall * dots; n++) {
+        const h = 0.05 + 0.88 * r(), a = r() * TAU, R = out(h, a) * 0.72 * Math.sqrt(r());
+        put(x + Math.cos(a) * R + lean[0] * h * tall, y + Math.sin(a) * R + lean[1] * h * tall, z + h * tall, 0, 1);
+      }
+      for (let n = 0; n < 200 * dots; n++) {
+        const a = r() * TAU, h = r() * 0.07 * tall;
+        put(x + Math.cos(a) * 0.045 * wide, y + Math.sin(a) * 0.045 * wide, z + h, 1, 0.2);
+      }
+    } else {
+      // A broad one: many small sprays over an uneven crown, wide below and narrower above, on boughs that fork from a short trunk.
+      const skew = [r() * TAU, r() * TAU, r() * TAU],
+        out = (h, a) => (wide / 2) * Math.pow(Math.sin(Math.PI * Math.pow(h, 0.62)), 0.55) * (1.02 - 0.42 * h) * (1 + 0.16 * Math.sin(a * 2 + skew[0] + h * 4) + 0.12 * Math.sin(a * 3 - skew[1] + h * 9) + 0.07 * Math.sin(a * 7 + skew[2] - h * 14)),
+        foot = 0.2, sprays = 230;
+      for (let k = 0; k < sprays; k++) {
+        const h = 0.02 + 0.95 * Math.pow(r(), 0.9), a = r() * TAU, deep = 0.55 + 0.45 * Math.sqrt(r()), R = out(h, a) * deep,
+          cx = Math.cos(a) * R, cy = Math.sin(a) * R, cz = (foot + (1 - foot) * h) * tall, size = wide * (0.055 + 0.05 * r()), own = 0.2 * r();
+        for (let n = 0; n < 330 * dots; n++) {
+          const b = r() * TAU, u = 2 * r() - 1, q = size * Math.cbrt(r()) * (1 + 0.5 * r() * r()), e = Math.sqrt(1 - u * u);
+          // Its underside, and what is deeper in, gets less light.
+          put(x + cx + Math.cos(b) * e * q * 1.25, y + cy + Math.sin(b) * e * q * 1.25, z + cz + u * q * 0.7, 0, 0.62 - 0.32 * u + 0.7 * (1 - deep) + own - 0.25 * h);
+        }
+        if (k % 5) continue;
+        for (let n = 0; n < 60 * dots; n++) {
+          const t = r(), w = 0.04 * (1 - 0.8 * t), b = r() * TAU;
+          put(x + cx * t * t + Math.cos(b) * w, y + cy * t * t + Math.sin(b) * w, z + 0.14 * tall + (cz - 0.14 * tall) * t, 1, 0.3);
+        }
+      }
+      for (let n = 0; n < 1100 * dots; n++) {
+        const t = r(), a = r() * TAU, w = 0.11 - 0.05 * t;
+        put(x + Math.cos(a) * w + 0.05 * Math.sin(t * 5), y + Math.sin(a) * w, z + 0.24 * tall * t, 1, 0.2);
+      }
     }
   }
   return { position: new Float32Array(p), seed: new Float32Array(seeds) };

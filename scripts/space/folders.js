@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { applyReveal } from "./reveal.js";
+import { TIMES, foldedPoster } from "./poster.js";
 
 /**
  * Kraft hanging folders for drawer 023, after the owner's reference photo
@@ -7,7 +8,8 @@ import { applyReveal } from "./reveal.js";
  * for each project of the portfolio and none to fill the drawer (the owner's
  * decision), so that whatever is pressed is a project. Each carries its title
  * and a small mark of its colour. Pressed, it comes out, up to the eye, opens,
- * and its white sheet becomes the page.
+ * and its white sheet becomes the page. If the project has a poster
+ * (poster.js), that is the sheet: it unfolds whole first, and folds on the way back.
  *
  * Drawn as instances while each folder still leans, sways and lifts on its own.
  *
@@ -17,8 +19,6 @@ import { applyReveal } from "./reveal.js";
 // Leaning back moves each top ~5 cm towards the back: start further forward.
 const INNER = { floor: -0.092, front: -0.04, back: -0.405 };
 const APART = 0.1; // between one and the next, while there is room
-/** How much of the page's white covers the screen, with a folder `out` (0–1). */
-export const paperOver = (out) => Math.min(1, Math.max(0, ((out ?? 0) - 0.84) / 0.14));
 const TAKE = 1.55; // seconds from the drawer to the page
 const W = 0.405; // leaf width
 const H = 0.168; // back leaf height: tabs reach the rim, as in the photo
@@ -165,6 +165,13 @@ export function buildFolders(projects) {
   const parts = [];
   let leaf = -1,
     page = -1; // which part is the front leaf, and which the white sheet
+  const posters = projects.map(({ slug, poster }) => {
+    if (!poster) return null;
+    const src = new URL(`../../assets/projects/${slug}/${poster.file}.webp`, import.meta.url).href;
+    const made = foldedPoster({ ...poster, src }, W - 0.03);
+    group.add(made.mesh);
+    return made;
+  });
   const add = (geometry, material, members, local) => {
     const mesh = new THREE.InstancedMesh(geometry, material, members.length);
     mesh.frustumCulled = false; // a handful of folders inside one drawer
@@ -256,6 +263,10 @@ export function buildFolders(projects) {
     swayV = 0,
     hovered = -1,
     taken = null; // { i, camera, t: 0 in the drawer … 1 the page, way }
+  const none = new THREE.Matrix4().makeScale(0, 0, 0);
+  /** How long a folder takes, and how far its own way out has got (0–1). */
+  const length = () => (posters[taken?.i] ? TIMES.whole : TAKE);
+  const lifted = () => (taken ? Math.min(1, (taken.t * length()) / TAKE) : 0);
   const share = (t, a, b) => ((t = Math.min(1, Math.max(0, (t - a) / (b - a)))), t * t * (3 - 2 * t));
   const at = new THREE.Vector3(),
     turn = new THREE.Quaternion(),
@@ -263,9 +274,33 @@ export function buildFolders(projects) {
     goal = new THREE.Vector3(),
     eye = new THREE.Vector3(),
     inverse = new THREE.Matrix4();
+  /** The poster of a folder: in it, or open before the eye. */
+  function hang(i, frame) {
+    const poster = posters[i],
+      seconds = i === taken?.i ? taken.t * TIMES.whole : 0;
+    m.multiplyMatrices(frame, part.makeTranslation(0, H + folders[i].sheet - poster.each / 2, 0.002));
+    if (seconds) {
+      const { camera } = taken,
+        go = share(seconds, ...TIMES.travel);
+      m.premultiply(group.matrixWorld).decompose(at, turn, size);
+      const high = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2;
+      const far = Math.max(poster.tall / (high * 0.88), poster.wide / (high * camera.aspect * 0.88));
+      // As large as it looks from there, but nearer than its folder and the drawer's front.
+      const near = Math.min(1, Math.min(0.42, taken.far - 0.07) / far);
+      camera.getWorldDirection(eye).multiplyScalar(near * far * (1 - 0.05 * share(seconds, TIMES.up[1], TIMES.whole))).add(camera.position);
+      goal.set(0, -poster.middle * near, 0).applyQuaternion(camera.quaternion).add(eye);
+      at.lerp(goal, go);
+      turn.slerp(camera.quaternion, go);
+      size.multiplyScalar(1 + (near - 1) * go);
+      m.compose(at, turn, size).premultiply(inverse.copy(group.matrixWorld).invert());
+    }
+    poster.mesh.matrix.copy(m);
+    poster.shape(seconds);
+  }
   /** The folder on its way: up out of the drawer, to the eye, and open. */
   function carry(home) {
-    const { camera, t } = taken;
+    const { camera } = taken,
+      t = lifted();
     group.updateWorldMatrix(true, false);
     m.multiplyMatrices(group.matrixWorld, home).decompose(at, turn, size);
     const high = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2;
@@ -288,18 +323,27 @@ export function buildFolders(projects) {
       return new THREE.Matrix4().compose(p, q.setFromEuler(e), one);
     });
     if (taken) frame[taken.i] = carry(frame[taken.i]);
+    posters.forEach((poster, i) => poster && hang(i, frame[i]));
+    // Its poster open, the folder is let go: it drops out of sight.
+    const seconds = taken && posters[taken.i] ? taken.t * TIMES.whole : 0;
+    if (seconds) {
+      at.set(0, -0.62 * share(seconds, 1.15, 2.05), 0).applyQuaternion(taken.camera.quaternion);
+      at.applyQuaternion(group.getWorldQuaternion(turn).invert());
+      frame[taken.i].premultiply(part.makeTranslation(at.x, at.y, at.z));
+    }
+    const t = lifted();
     parts.forEach(({ mesh, members }, k) => {
       members.forEach((i, j) => {
         // Out of the drawer's shade, its sheet is white.
-        if (k === page) mesh.setColorAt(j, white.setScalar(i === taken?.i ? 1 + 0.75 * share(taken.t, 0.3, 0.75) : 1));
+        if (k === page) mesh.setColorAt(j, white.setScalar(i === taken?.i ? 1 + 0.75 * share(t, 0.3, 0.75) : 1));
         m.multiplyMatrices(frame[i], locals[k][j]);
         if (i === taken?.i) {
           // The front leaf falls open on its lower edge; the sheet comes on
           // until there is nothing else to see.
-          if (k === leaf) m.multiply(part.makeRotationX(2.5 * share(taken.t, 0.56, 0.86)));
-          if (k === page) m.multiply(part.makeTranslation(0, 0, (taken.far - 0.075) * share(taken.t, 0.72, 1)));
+          if (k === leaf) m.multiply(part.makeRotationX(2.5 * share(t, 0.56, 0.86)));
+          if (k === page) m.multiply(part.makeTranslation(0, 0, (taken.far - 0.075) * share(t, 0.72, 1)));
         }
-        mesh.setMatrixAt(j, m);
+        mesh.setMatrixAt(j, k === page && posters[i] ? none : m);
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -331,6 +375,18 @@ export function buildFolders(projects) {
     get out() {
       return taken ? taken.t : null;
     },
+    /** How far on its own way out it is: the view follows it. */
+    get lifted() {
+      return lifted();
+    },
+    /** How much of the page's white covers the screen (0–1). */
+    get white() {
+      if (!taken) return 0;
+      const [a, b] = posters[taken.i] ? TIMES.white.map((s) => s / TIMES.whole) : [0.84, 0.98];
+      return Math.min(1, Math.max(0, (taken.t - a) / (b - a)));
+    },
+    /** From where a folder goes back, seen from the drawer: open, before the white. */
+    openAt: (index) => (posters[index] ? TIMES.white[0] / TIMES.whole : 0.62),
     /** Where a project's tab is on the screen, in pixels. */
     screenOf(index, camera) {
       const f = folders[index];
@@ -340,8 +396,11 @@ export function buildFolders(projects) {
     },
     /** Returns true while anything is still moving. */
     update(dt, drawerAcceleration) {
-      if (taken) {
-        taken.t = Math.min(1, Math.max(0, taken.t + (taken.way * dt) / TAKE));
+      for (const poster of posters) poster?.load();
+      // Coming back, the poster closes with its picture on: a moment for it.
+      const late = taken?.way < 0 && posters[taken.i]?.ready === false && (taken.wait = (taken.wait ?? 0) + dt) < 2.5;
+      if (taken && !late) {
+        taken.t = Math.min(1, Math.max(0, taken.t + (taken.way * dt) / length()));
         if (taken.t === 0 && taken.way < 0) taken = null;
       }
       const steps = Math.max(1, Math.ceil(dt / (1 / 240)));

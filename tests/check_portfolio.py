@@ -252,7 +252,14 @@ class PortfolioChecks(unittest.TestCase):
         self.assertEqual(walk([], 12)['fly'], 1)
         start = walk([], 1)
         self.assertEqual(start['room'], 'sur')
+        # It stops before the gate, facing it; and W goes in under its arch.
+        self.assertGreater(start['x'], 40)
+        gate = walk(['w'], 8)
+        self.assertLess(gate['x'], start['x'] - 5)
+        self.assertLess(abs(self.page.evaluate('__walk.me.tilt')), 0.03)  # the eyes come down to the path as one walks
         # In through the door with W, and back out with S; from one room to another.
+        self.page.evaluate("() => { const { me } = __walk; [me.x, me.y, me.z, me.ground, me.yaw] = [9.5, -1.5, -4.02, -4.02, -.142]; }")
+        start = walk([], 1)
         there = walk(['w'], 8)
         self.assertGreater(there['y'], start['y'] + 5)
         self.assertNotEqual(there['room'], 'sur')
@@ -265,7 +272,7 @@ class PortfolioChecks(unittest.TestCase):
         name.click()
         expect(name).to_have_attribute('aria-expanded', 'true')
         self.assertEqual(rooms.get_by_role('button').all_inner_texts(), ['Desde arriba', 'Portada', 'Claustro', 'Sala capitular',
-            'Escalera', 'Laboratorio', 'Oficinas', 'Mirador', 'Bodega', 'Barricas', 'Iglesia', 'Apiario', 'Salir'])
+            'Escalera', 'Laboratorio', 'Oficinas', 'Mirador', 'Bodega', 'Barricas', 'Iglesia', 'Apiario', 'Huertas', 'Salir'])
         self.page.keyboard.press('Escape')
         expect(rooms).to_be_hidden()
         expect(self.page.locator('.walk')).to_have_count(1)
@@ -290,6 +297,21 @@ class PortfolioChecks(unittest.TestCase):
         self.page.wait_for_function("__walk.rooms.find(r => r.id === 'bodega').group", timeout=60000)
         self.assertEqual(walk([], 4)['room'], 'bodega')
         self.assertTrue(self.page.evaluate("() => { const { rooms, draw } = __walk, room = rooms.find(r => r.id === 'bodega'); draw(); return room.lit.light.value.image.width === 2048 && room.lit.mirror.value.image.length === 6; }"))
+        # The carts of the barrel room come and go along their rails, never touching, and wait for whoever is near.
+        self.page.evaluate("__walk.load(__walk.rooms.findIndex(r => r.id === 'barricas'))")
+        self.page.wait_for_function('__walk.rails', timeout=90000)  # they come last, after the rooms next door
+        carts = self.page.evaluate("""() => { const { rails } = __walk, seen = rails.runs.map(() => [1e9, -1e9]); let least = 1e9, jump = 0;
+            for (let t = 0; t < 400; t += .1) { const was = rails.runs.map(r => r.s); rails.advance(.1, null);
+              rails.runs.forEach((r, i) => { jump = Math.max(jump, Math.abs(r.s - was[i])); seen[i] = [Math.min(seen[i][0], r.s), Math.max(seen[i][1], r.s)];
+                for (let j = 0; j < i; j++) least = Math.min(least, Math.hypot(r.at[0] - rails.runs[j].at[0], r.at[1] - rails.runs[j].at[1])); }); }
+            const run = rails.runs[3]; while (run.v < .2) rails.advance(.1, null);
+            const me = { x: run.at[0], y: run.at[1] + run.to * 1.5 }, from = run.s; for (let t = 0; t < 20; t += .1) rails.advance(.1, me);
+            return { whole: seen.every(([a, b], i) => a === 0 && b === rails.runs[i].sum.at(-1)), least, jump, stopped: run.v, on: Math.abs(run.s - from) }; }""")
+        self.assertTrue(carts['whole'], carts)
+        self.assertGreater(carts['least'], 1.3)
+        self.assertLess(carts['jump'], 0.03)
+        self.assertEqual(carts['stopped'], 0)
+        self.assertLess(carts['on'], 0.3)
         # Up to the view one arrived from, where the list still opens; and down into the place one chooses.
         name.click()
         rooms.get_by_role('button', name='Desde arriba').click()
@@ -301,6 +323,12 @@ class PortfolioChecks(unittest.TestCase):
         down = walk([], 12)
         self.assertEqual((down['fly'], down['room']), (1, 'apiario'))
         expect(name).to_have_text('Apiario')
+        # And out in the orchards, with the front the tractors are parked at.
+        name.click()
+        rooms.get_by_role('button', name='Huertas').click()
+        self.page.wait_for_function("__walk.rooms.find(r => r.id === 'norte').group", timeout=60000)
+        self.assertEqual(walk([], 4)['room'], 'norte')
+        expect(name).to_have_text('Huertas')
         # The wheel never leaves: only Escape does.
         self.page.evaluate("for (let i = 0; i < 200; i++) __walk.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))")
         walk([], 2)

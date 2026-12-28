@@ -210,6 +210,27 @@ const GLINT = {
 };
 
 /** Reads the space: what is solid, what is code and what is only points. */
+// Onto the screen, at all the sharpness it has: the edges in steps are smoothed along their
+// way, and what is within them comes back as crisp as it was drawn.
+const PRINT = /* glsl */ `
+  uniform sampler2D sheet;
+  uniform vec2 grid, full;
+  vec3 t(vec2 u) { return textureLod(sheet, u, 0.).rgb; }
+  float l(vec3 c) { return dot(c, vec3(.3, .59, .11)); }
+  void main() {
+    vec2 u = gl_FragCoord.xy / full, o = 1. / grid;
+    vec3 m = t(u), n = t(u + vec2(0., o.y)), s = t(u - vec2(0., o.y)), e = t(u + vec2(o.x, 0.)), w = t(u - vec2(o.x, 0.));
+    float a = l(t(u + vec2(-o.x, o.y))), b = l(t(u + o)), c = l(t(u - o)), d = l(t(u + vec2(o.x, -o.y))), k = l(m),
+      least = min(k, min(min(a, b), min(c, d))), most = max(k, max(max(a, b), max(c, d)));
+    vec3 low = min(m, min(min(n, s), min(e, w))), high = max(m, max(max(n, s), max(e, w)));
+    vec3 crisp = clamp(m + (m - (n + s + e + w) * .25) * .55, low, high);
+    if (most - least < max(.045, most * .14)) { gl_FragColor = vec4(crisp, 1.); return; }
+    vec2 way = vec2((c + d) - (a + b), (a + c) - (b + d));
+    way = clamp(way / (min(abs(way.x), abs(way.y)) + max((a + b + c + d) * .03, .008)), -7., 7.) * o;
+    vec3 near_ = .5 * (t(u - way / 6.) + t(u + way / 6.)), wide = near_ * .5 + .25 * (t(u - way * .5) + t(u + way * .5));
+    float q = l(wide);
+    gl_FragColor = vec4(mix(crisp, q < least || q > most ? near_ : wide, smoothstep(.05, .16, most - least)), 1.);
+  }`;
 const READING = /* glsl */ `
   uniform sampler2D colours, depths, cloud;
   uniform vec2 grid;
@@ -456,7 +477,8 @@ export async function enter(base) {
   const thin = new Set(["glass", "film", "shaft", "lawn", "leaf"]);
   // Of what is seen through, only the nearest sheet: its depth goes after everything solid, and its colour after that.
   const veiled = first.clone();
-  veiled.transparent = true;
+  // And what is only code (skin: nothing in the fourth channel) goes dark behind it, as a room at night.
+  Object.assign(veiled, { transparent: true, colorWrite: true, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.DstAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
   const world = ([x, y, z]) => new THREE.Vector3(x, z, -y);
   const rooms = json.rooms.map((data) => ({
     ...data,
@@ -564,6 +586,8 @@ export async function enter(base) {
       probe: { value: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, z0 + Math.min(3.9, (z1 - z0) * 0.55)) },
       lo: { value: new THREE.Vector3(x0, y0, z0) },
       hi: { value: new THREE.Vector3(x1, y1, z1) },
+      // In the cloister one is out of doors: its wavy front is seen through, as from the fields.
+      ...(room.id === "claustro" ? { in_: { value: 0 } } : {}),
     };
   }
   const packing = (mesh) => ({ corner: new THREE.Vector3(...mesh.lo), size: mesh.sc * 65535 });
@@ -586,6 +610,24 @@ export async function enter(base) {
     chairs.receiveShadow = true;
     chairs.frustumCulled = false;
     return chairs;
+  }
+  // The carts of the barrel room come and go: they belong to the two rooms their rails cross.
+  let rails = null;
+  async function hang(lit) {
+    const { meshes, runs } = json.carts,
+      files = await file("meshes", "carros.bin", { meshes }),
+      shapes = files.map((one, k) => shape({ ...one, parts: [{ from: 0, count: meshes[k].t, ball: [0, 0, 0, 1] }] }, meshes[k])[0]),
+      { carts } = await import("./walk-carts.js");
+    const all = carts({
+      runs: runs.map((run) => ({ ...run })), shapes, cask, wood: lookOf("cask"), corners: meshes.map(packing),
+      looks: meshes.map((mesh) => dress("cart", { sun: json.sun, lamp, time, packed: packing(mesh), room: lit, phone, cover })),
+    });
+    all.group.visible = false;
+    root.add(all.group);
+    await ready(all.group);
+    for (const o of shapes) o.dispose();
+    if (closed) return;
+    rails = Object.assign(all, { rooms: rooms.filter((room) => room.id === "barricas" || room.id === "cilla") });
   }
   async function build(room) {
     const [files, lit, seat] = await Promise.all([file("meshes", `${room.id}.bin`, { meshes: room.meshes }), room.light ? lightOf(room) : null, room.chairs && chair()]);
@@ -632,6 +674,7 @@ export async function enter(base) {
     room.lit = lit;
     room.images = images;
     room.group = group;
+    if (room.id === "barricas" && json.carts) hang(lit).catch(() => {});
     outdoors();
   }
   const i_ = (room) => rooms.indexOf(room);
@@ -710,6 +753,11 @@ export async function enter(base) {
       if (kept <= 7 || !room.group || room.front || near.has(i) || flight?.room === i || landing?.room === i) return;
       kept--;
       root.remove(room.group);
+      if (room.id === "barricas" && rails) {
+        root.remove(rails.group);
+        for (const o of rails.group.children) o.dispose(), o.geometry !== cask && (o.geometry.dispose(), o.material.dispose());
+        rails = null;
+      }
       room.group.traverse((o) => {
         if (!o.isMesh) return;
         if (o.geometry !== cask) o.geometry.dispose();
@@ -723,16 +771,16 @@ export async function enter(base) {
 
   /* Things that belong to no room. What is indoors, as seen through the
      windows from outdoors, which is only ever read as code; and the trees,
-     which are points and nothing else. And the garden of the apiary: points too
-     from afar, and leaves for whoever goes in. */
+     which are points and nothing else. And the gardens: points too, fewer of
+     them when the apiary is seen from afar. */
   // Within the apiary, its own inside is no skin.
   const home = { value: new THREE.Vector4(1, 0, 0, 0) };
   let within = null,
     trees = null,
-    bed = null,
-    haze = null,
+    avenue = null, // those by the gate
     field = null,
-    patio = null;
+    haze = null; // what is seen of the apiary's from outdoors
+  const beds = []; // the gardens, each with its room
   function outdoors() {
     if (outdoors.asked) return;
     outdoors.asked = true;
@@ -769,21 +817,25 @@ export async function enter(base) {
       o.scale.setScalar(size);
       return later(o, (o) => (trees = o));
     }).catch(() => {});
-    Promise.all([
-      import("./walk-plants.js"),
-      ask("plants", { garden: { ...json.garden, phone, dots: phone ? 0.5 : 1 }, courtyard: { ...json.patio, dots: phone ? 0.42 : 1 } }),
-    ]).then(async ([{ planted }, grown]) => {
+    ask("plants", {
+      field: { field: json.garden.field, dots: phone ? 0.5 : 1 },
+      plots: json.plots.map((plot) => ({ ...plot, dots: phone ? 0.42 : 1, far: plot.id === "apiario" ? 8 : 0 })),
+      avenue: { trees: json.avenue, dots: phone ? 0.34 : 1 },
+    }).then(async (grown) => {
       if (closed) return;
-      const dots = grove({ sun, time, unit: U.unit, share: phone ? 1 : 0.7 }),
-        { plants, cloud: far, crop } = grown.garden,
-        own = rooms.find((room) => room.id === "claustro"),
-        there = { from: { value: own.from }, front: { value: 0 } },
-        yard = cloud(grown.courtyard.position, grown.courtyard.seed, grown.courtyard.parts, grove({ sun, time, unit: U.unit, share: phone ? 0.75 : 0.45, room: there }), [4, 0]);
-      for (const o of yard.children) o.onBeforeRender = () => (there.front.value = own.front);
-      await later(cloud(crop.position, crop.seed, crop.parts, dots, [4, 0]), (o) => (field = o));
-      await later(cloud(far.position, far.seed, far.parts, dots, [4, 0]), (o) => (haze = o));
-      await later(yard, (o) => (patio = o));
-      await later(planted(plants, { sun, time }), (o) => (bed = o));
+      const look = (share, room) => grove({ sun, time, unit: U.unit, share, room }),
+        dots = look(phone ? 1 : 0.7);
+      await later(cloud(grown.avenue.position, grown.avenue.seed, grown.avenue.parts, look(phone ? 1.9 : 1.45), [4, 0]), (o) => (avenue = o));
+      await later(cloud(grown.field.position, grown.field.seed, grown.field.parts, dots, [4, 0]), (o) => (field = o));
+      for (const { id, z, position, seed, parts, haze: some } of grown.plots) {
+        if (closed) return;
+        const room = rooms.find((room) => room.id === id),
+          there = { from: { value: room.from }, front: { value: 0 }, foot: { value: z } },
+          own = cloud(position, seed, parts, look(phone ? 0.75 : 0.45, there), [4, 0]);
+        if (some) await later(cloud(some.position, some.seed, some.parts, dots, [4, 0]), (o) => (haze = o));
+        for (const o of own.children) o.onBeforeRender = () => (there.front.value = room.front);
+        await later(own, (o) => beds.push({ room, own: o }));
+      }
     }).catch(() => {});
   }
 
@@ -1020,6 +1072,15 @@ export async function enter(base) {
   const paper = new THREE.Scene().add(screen),
     flat = new THREE.Camera();
 
+  // It is drawn on a sheet of its own size, and from there onto the screen.
+  const sheet = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false }),
+    print = new THREE.Mesh(
+      screen.geometry,
+      new THREE.ShaderMaterial({ depthTest: false, uniforms: { sheet: { value: sheet.texture }, grid: U.grid, full: { value: new THREE.Vector2() } }, vertexShader: "void main(){gl_Position=vec4(position.xy,0.,1.);}", fragmentShader: PRINT }),
+    ),
+    press_ = new THREE.Scene().add(print);
+  print.frustumCulled = false;
+
   /* A ring of light on the floor: where a press would lead. */
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.2, 0.25, 48).rotateX(-Math.PI / 2),
@@ -1067,8 +1128,13 @@ export async function enter(base) {
   }
 
   /* Who walks. */
-  const START = json.floor.start;
-  const me = { fly: 0, land: 0, born: 0, seen: 0, room: -1, x: START[0], y: START[1], z: START[2], yaw: START[3], tilt: 0, vx: 0, vy: 0, spin: 0, dolly: 0, far: 0, ex: rooms.find((r) => r.id === "sur").ex, l: 0, day: 0, open: 0, time: 0, hurry: false };
+  // It begins up in the air, and comes down before the gate: seen from the front, whole up to its top.
+  const AIR = json.floor.start[3],
+    slim = wrap.clientWidth < wrap.clientHeight,
+    gate = rooms.find((room) => room.id === "sur");
+  if (slim) gate.arrive[3] = gate.arrive[5]; // where there is no room for what is beside it
+  const START = gate.arrive;
+  const me = { fly: 0, land: 0, born: 0, seen: 0, room: -1, x: START[0], y: START[1], z: START[2], yaw: AIR, tilt: 0, vx: 0, vy: 0, spin: 0, dolly: 0, far: 0, ex: rooms.find((r) => r.id === "sur").ex, l: 0, day: 0, open: 0, time: 0, hurry: false };
   const keys = new Set();
   let held = null,
     push = null, // the stick under the thumb: [aside, forwards]
@@ -1081,7 +1147,7 @@ export async function enter(base) {
     leaving = false,
     frame = 0,
     last = 0,
-    quality = 1,
+    quality = 1, // so many times the pixels there are to begin with
     lens = 55,
     slow = 0,
     fine = 0,
@@ -1089,16 +1155,20 @@ export async function enter(base) {
     gauged = 0, // what a picture of the first room takes, in thousandths of a second
     begun = false; // the points are there
 
+  const pixels = phone ? 0.75e6 : 1.5e6,
+    LEAST = phone ? 0.5 : 0.7; // it never gets coarser than this
   function resize() {
     const w = wrap.clientWidth || innerWidth,
       h = wrap.clientHeight || innerHeight;
-    const budget = (phone ? 0.75e6 : 1.5e6) * quality;
     slow = 0;
-    const ratio = Math.min(devicePixelRatio, Math.sqrt(budget / (w * h)));
-    renderer.setPixelRatio(ratio);
+    // The screen, as fine as it is; and what is drawn, as fine as this machine can.
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt((phone ? 2e6 : 8e6) / (w * h))));
     renderer.setSize(w, h, false);
-    const s = renderer.getDrawingBufferSize(new THREE.Vector2());
+    renderer.getDrawingBufferSize(print.material.uniforms.full.value);
+    const ratio = Math.min(devicePixelRatio, 2, Math.sqrt((pixels * quality) / (w * h))),
+      s = new THREE.Vector2(Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio)));
     target.setSize(s.x, s.y);
+    sheet.setSize(s.x, s.y);
     empty = false;
     veil.setSize(s.x, s.y);
     U.unit.value = (s.y / 720) * 1.25;
@@ -1129,7 +1199,7 @@ export async function enter(base) {
     name_(rooms[i].name || "Espacios", rooms[i].id);
   }
   /** To another place without walking there: what was here comes undone, one crosses the points and it is read on arrival. */
-  function travel(x, y, z, yaw) {
+  function travel(x, y, z, yaw, tilt = 0) {
     if (!floor || flight || (me.fly < 1 && !aloft)) return;
     const k = floor.near(x, y, z, 1.5, 0.8);
     if (k < 0) return;
@@ -1138,7 +1208,7 @@ export async function enter(base) {
       aloft = false;
       wrap.classList.remove("is-aloft");
       me.hurry = true;
-      landing = { room: floor.room(k), from: [me.x, me.y, me.z, me.yaw], to, yaw, start: me.fly };
+      landing = { room: floor.room(k), from: [me.x, me.y, me.z, me.yaw], to, yaw, tilt, start: me.fly };
       if (me.room >= 0) me.room = -1;
       return load(landing.room);
     }
@@ -1146,13 +1216,13 @@ export async function enter(base) {
     route = null;
     mark(-1);
     me.vx = me.vy = me.spin = me.dolly = 0;
-    flight = { t: 0, time: clamp(1 + far * 0.022, 1.2, 2.6), up: far > 12 ? Math.min(9, far * 0.14) : 0, from: [me.x, me.y, me.z, me.yaw, me.tilt], to, yaw, room: floor.room(k) };
+    flight = { t: 0, time: clamp(1 + far * 0.022, 1.2, 2.6), up: far > 12 ? Math.min(9, far * 0.14) : 0, from: [me.x, me.y, me.z, me.yaw, me.tilt], to, yaw, tilt, room: floor.room(k) };
     into(flight.room, to);
   }
   /** Up to where the whole monastery is seen; and from there, down again. */
   function soar() {
     if (me.fly < 1 || flight) return;
-    aloft = [me.x, me.y, me.z, me.yaw];
+    aloft = [me.x, me.y, me.z, me.yaw, me.tilt];
     route = null;
     mark(-1);
     me.vx = me.vy = me.spin = me.dolly = 0;
@@ -1165,7 +1235,7 @@ export async function enter(base) {
     for (const b of list.querySelectorAll("button")) b.toggleAttribute("aria-current", b.value === id);
   }
   function fly(dt) {
-    const { from, to, yaw, up, room } = flight;
+    const { from, to, yaw, tilt, up, room } = flight;
     flight.t += dt / flight.time;
     if (!rooms[room].group) flight.t = Math.min(flight.t, 0.8); // it waits until there is somewhere to arrive
     const e = smoothstep(flight.t, 0, 1);
@@ -1173,7 +1243,8 @@ export async function enter(base) {
     me.y = lerp(from[1], to[1], e);
     me.z = lerp(from[2], to[2], e) + up * Math.sin(Math.PI * e);
     me.yaw = from[3] + around(yaw - from[3]) * e;
-    me.tilt = from[4] * (1 - e);
+    me.tilt = lerp(from[4], tilt, e);
+    me.given = !!tilt;
     if (flight.t < 1) return;
     [me.x, me.y, me.ground] = to;
     me.z = floor.height(me.x, me.y, me.ground);
@@ -1227,7 +1298,7 @@ export async function enter(base) {
     const start = landing ? rooms[landing.room] : rooms.find((r) => r.id === "sur");
     if (aloft) {
       // Up, turning to the side one saw it from first; there it stays until one goes somewhere.
-      if (me.fly > 0) me.yaw += around(START[3] - me.yaw) * (1 - Math.exp(-1.8 * dt));
+      if (me.fly > 0) me.yaw += around(AIR - me.yaw) * (1 - Math.exp(-1.8 * dt));
       me.tilt *= Math.exp(-3 * dt);
       me.fly = Math.max(0, me.fly - dt / (DESCENT * 0.55));
       if (me.fly < 0.9) me.room = -1;
@@ -1239,11 +1310,19 @@ export async function enter(base) {
       if (!there) me.fly = Math.min(me.fly, 0.8);
       if (me.fly > 0.84 && me.room < 0) (me.ground = me.z), into(rooms.indexOf(start));
       if (landing) {
-        const { from, to, yaw, start: low } = landing,
+        const { from, to, yaw, tilt, start: low } = landing,
           e = smoothstep(me.fly, low, 1);
         for (const [i, k] of ["x", "y", "z"].entries()) me[k] = lerp(from[i], to[i], e);
         me.yaw = from[3] + around(yaw - from[3]) * e;
+        me.tilt = tilt * e;
+        me.given = !!tilt;
         me.ground = to[2];
+      } else {
+        // Round to the front of the gate as it comes down.
+        const e = smoothstep(me.fly, 0, 1);
+        me.yaw = AIR + around(START[3] - AIR) * e;
+        me.tilt = START[4] * e;
+        me.given = true;
       }
       if (me.fly >= 1) (me.fly = 1), (landing = null), wrap.classList.add("is-down");
     } else if (flight) fly(dt);
@@ -1302,6 +1381,8 @@ export async function enter(base) {
           route = again ? Object.assign(again, { time: route.time - 1, looked: route.looked }) : null;
         }
       }
+      // It was given to look up at the gate; on the way in, the eyes come down by themselves.
+      if (went > 0.001 && me.given) me.tilt *= Math.exp(-0.45 * dt);
       if (went > 0.001) me.walked = (me.walked ?? 0) + dt;
       if (me.walked > 2.5) hint.classList.add("is-gone");
       const up = flight ? 0 : floor.height(me.x, me.y, me.ground) - me.z;
@@ -1313,6 +1394,7 @@ export async function enter(base) {
         if (room.group && room.front < room.whole) room.front += (4 + room.front * 1.15) * dt;
       } else if (room.front) room.front = Math.max(0, room.front - (3 + room.front * 1.3) * dt * (flight ? 2.5 : 1));
     });
+    if (rails?.rooms.some((room) => room.front)) rails.advance(dt, rails.rooms.includes(rooms[me.room]) ? me : null);
     const now = rooms[me.room] ?? start,
       ease = 1 - Math.exp(-1.6 * dt);
     me.ex += (now.ex - me.ex) * ease;
@@ -1383,18 +1465,16 @@ export async function enter(base) {
       }
       slot++;
     }
+    if (rails) rails.group.visible = rails.rooms.some((room) => room.group?.visible);
     const slots = slot;
     for (; slot < SLOTS; slot++) U.front.value[slot] = 0;
     home.value.set(...(rooms[me.room]?.id === "apiario" ? [75, 47, 100, 63] : [1, 0, 0, 0]));
     indoors.value = rooms[me.room]?.open ? 0 : 1;
     if (within) within.visible = !!rooms[me.room]?.open && rooms.every((room) => room.open || !room.front);
-    if (bed) {
-      const near = rooms.find((room) => room.id === "apiario").front > 0;
-      bed.visible = near;
-      field.visible = rooms.some((room) => room.front > 0 && ["sur", "norte", "apiario"].includes(room.id));
-      haze.visible = !near && rooms.some((room) => room.front > 0 && room.open && room.id !== "mirador");
-    }
-    if (patio) patio.visible = rooms.some((room) => room.id === "claustro" && room.front > 0);
+    for (const { room, own } of beds) own.visible = room.front > 0;
+    if (field) field.visible = rooms.some((room) => room.front > 0 && ["sur", "norte", "apiario"].includes(room.id));
+    if (haze) haze.visible = rooms.some((room) => room.front > 0 && room.open && room.id !== "mirador");
+    if (avenue) avenue.visible = rooms.some((room) => room.front > 0 && (room.id === "sur" || room.id === "mirador"));
     if (trees) trees.visible = rooms.some((room) => room.front > 0 && (room.open || room.id === "bodega"));
     U.dark.value = Math.min(1, me.open * 3);
     U.exposure.value = me.ex;
@@ -1414,8 +1494,10 @@ export async function enter(base) {
     empty = !slots;
     renderer.setRenderTarget(veil);
     renderer.render(mist, camera);
-    renderer.setRenderTarget(null);
+    renderer.setRenderTarget(sheet);
     renderer.render(paper, flat);
+    renderer.setRenderTarget(null);
+    renderer.render(press_, flat);
   }
   function tick(now) {
     if (closed) return;
@@ -1423,11 +1505,11 @@ export async function enter(base) {
     const dt = Math.min((now - (last || now - 16)) / 1000, 0.05);
     // How sharp it is was settled from the air. Only if it cannot keep up at all, for a
     // good while, does it give a little: first the finer points, then the pixels.
-    slow = lerp(slow, now - last > 42 && now - last < 400 ? 1 : 0, 0.01);
-    if (slow > 0.75 && me.fly === 1 && quality > 0.3) {
+    slow = lerp(slow, now - last > (quality > 1 ? 24 : 42) && now - last < 400 ? 1 : 0, 0.01);
+    if (slow > 0.75 && me.fly === 1 && quality > LEAST) {
       const finer = mist.children[2];
-      if (finer?.visible) finer.visible = false;
-      else (quality = Math.max(0.3, quality * 0.8)), resize();
+      if (quality <= 1 && finer?.visible) finer.visible = false;
+      else (quality = Math.max(quality > 1 ? 1 : LEAST, quality * 0.8)), resize();
       slow = 0;
     }
     meter?.(now - last);
@@ -1457,10 +1539,11 @@ export async function enter(base) {
       told = 0;
       const lately = times.splice(0),
         mean = lately.reduce((a, b) => a + b) / lately.length,
-        s = renderer.getDrawingBufferSize(new THREE.Vector2());
+        s = U.grid.value,
+        { x, y } = print.material.uniforms.full.value;
       box.textContent = [
         `${Math.round(1000 / mean)} fps · peor ${Math.round(Math.max(...lately))} ms · peor de todos ${Math.round(worst)} ms`,
-        `${s.x}×${s.y} · nitidez ${Math.round(quality * 100)} % · prueba ${Math.round(gauged)} ms`,
+        `${s.x}×${s.y} en ${x}×${y} · nitidez ${Math.round((s.x / x) * 100)} % · prueba ${Math.round(gauged)} ms`,
         `${rooms[me.room]?.id ?? "aire"} · ${rooms.filter((r) => r.group).length} salas · ${chores.length} en cola`,
         card,
       ].join("\n");
@@ -1479,7 +1562,7 @@ export async function enter(base) {
     const look = () => {
       if (closed || me.fly > 0) return;
       const kept = { ...me };
-      Object.assign(me, { fly: 1, open: 1, born: 1, x: START[0], y: START[1], z: START[2], ground: START[2], yaw: START[3], room: rooms.indexOf(room) });
+      Object.assign(me, { fly: 1, open: 1, born: 1, x: START[0], y: START[1], z: START[2], ground: START[2], yaw: START[3], tilt: START[4], room: rooms.indexOf(room) });
       room.front = room.whole;
       const from = performance.now();
       draw();
@@ -1491,8 +1574,9 @@ export async function enter(base) {
     };
     const decide = () => {
       gauged = best;
-      const to = clamp(14 / best, 0.4, 1); // a sixtieth of a second, with some to spare
-      if (to < 0.95) (quality = to), resize();
+      // A sixtieth of a second, with some to spare: there are rooms that take longer than this one.
+      quality = clamp(11 / best, LEAST, phone ? 1.6 : 4);
+      if (Math.abs(quality - 1) > 0.05) resize();
     };
     // The first one warms up; a slow machine is not asked too often. Before any other chore.
     chores.unshift(look, look, () => best < 60 && look(), decide);
@@ -1606,6 +1690,7 @@ export async function enter(base) {
       // The mouse takes the gaze with it; a finger drags the space.
       const way = held.touch ? -1.5 : 1;
       me.yaw += dx * 0.0034 * way;
+      me.given = false;
       me.tilt = clamp(me.tilt - dy * 0.003 * way, -0.75, 0.75);
     }
     Object.assign(held, { x: event.clientX, y: event.clientY });
@@ -1686,6 +1771,8 @@ export async function enter(base) {
     screen.material.dispose();
     target.dispose();
     veil.dispose();
+    sheet.dispose();
+    print.material.dispose();
     probe.dispose();
     mistLook.dispose();
     glintLook.dispose();
@@ -1720,6 +1807,6 @@ export async function enter(base) {
       load(rooms.findIndex((r) => r.id === "sur"));
     });
   frame = requestAnimationFrame(tick);
-  if (new URLSearchParams(location.search).has("debug")) window.__walk = { THREE, scene, root, sky, lamp, daylight, indoors, mist, me, rooms, into, step, advance, draw, load, leave, U, renderer, camera, canvas, resize, keys, ring, travel, soar, unfold, get aloft() { return aloft; }, get garden() { return bed && trees; }, get flight() { return flight; }, get floor() { return floor; }, get gauged() { return gauged; }, get route() { return route; }, goto: (way) => (route = way) };
+  if (new URLSearchParams(location.search).has("debug")) window.__walk = { THREE, scene, root, sky, lamp, daylight, indoors, mist, me, rooms, into, step, advance, draw, load, leave, U, renderer, camera, canvas, resize, keys, ring, travel, soar, unfold, get aloft() { return aloft; }, get garden() { return beds.length === json.plots.length && trees; }, get flight() { return flight; }, get floor() { return floor; }, get gauged() { return gauged; }, get route() { return route; }, get rails() { return rails; }, goto: (way) => (route = way) };
   return left;
 }

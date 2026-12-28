@@ -15,6 +15,7 @@ import numpy as np
 STAGE, S, ROOM, T0 = sys.argv[1], sys.argv[2] + '/', sys.argv[3], time.time()
 SIDE = 1536 if ROOM in ('capitular', 'sacristia', 'cilla', 'escalera', 'zaguan', 'apiario') else 2048  # the small rooms need less
 OUT = ('sur', 'norte', 'oeste', 'mirador')
+VEILED = (*OUT, 'claustro')  # where one sees through the wavy front
 say = lambda *a: print(f'{time.time() - T0:6.1f}', *a, flush=True)
 unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 
@@ -68,7 +69,7 @@ def unfold():
     solid = BVHTree.FromPolygons([Vector(v) for v in whole], [(i, i + 1, i + 2) for i in range(0, len(whole), 3)])
     # and the frame behind the wavy front, which one sees through
     veil = np.where(q['kind'] == (list(q['names']) + ['kalwall']).index('kalwall'))[0]
-    clear = BVHTree.FromPolygons([Vector(v) for v in whole], [(i * 3, i * 3 + 1, i * 3 + 2) for i in np.setdiff1d(np.arange(len(whole) // 3), veil).tolist()]) if ROOM in OUT else None
+    clear = BVHTree.FromPolygons([Vector(v) for v in whole], [(i * 3, i * 3 + 1, i * 3 + 2) for i in np.setdiff1d(np.arange(len(whole) // 3), veil).tolist()]) if ROOM in VEILED else None
     frame = np.isin(q['names'][q['kind']], ('steel', 'node', 'beam', 'stone', 'inox', 'glow'))
     room = json.load(open(S + 'rooms.json'))[at]
     head = stand(room)
@@ -292,6 +293,7 @@ def finish():
     """Without grain, as an image, and the pieces as pack.mjs takes them."""
     import os
     import oidn
+    from scipy.spatial import cKDTree
     from PIL import Image
     OUT = sys.argv[4]
     f, raw = np.load(S + ROOM + '.flat.npz'), np.load(S + ROOM + '.raw.npz')
@@ -338,11 +340,17 @@ def finish():
     high, ident = np.where(plain, 0, f['high']), np.where(plain, 0, f['ident'])
     print('  fuera de medida', int((np.abs(L) > 15.99).any(1).sum()))
     far = np.r_[f['V'].min(0) - 60, f['V'].max(0) + 60].round(1).tolist()  # outdoors there is no wall to throw a reflection on
-    head, blob = dict(light=round(top, 4), hall=far if ROOM in OUT else hall(f), meshes=[]), b''
+    head, blob = dict(light=round(top, 4), hall=far if ROOM in ('sur', 'norte', 'oeste', 'mirador') else hall(f), meshes=[]), b''
     if ROOM == 'capitular':  # its vaults are new, and the old ones still give the shade: a lid over both
         head['lid'] = [[4.9, 50.0, 4.36, 15.2, 57.7, 4.4]]
     if ROOM == 'claustro':
         head['lid'] = [[-3.6, 21.2, 4.58, .7, 49.1, 4.62], [20.4, 21.2, 4.58, 24.3, 49.1, 4.62], [.7, 21.2, 4.58, 20.4, 25.3, 4.62]]
+    if ROOM in ('barricas', 'cilla') and os.path.exists(S + 'rails.json'):  # the carts go from one light to another
+        px, near = (f['uv'] * SIDE).astype(int).clip(0, SIDE - 1), cKDTree(f['V'] + f['N'] * .3)
+        head['carts'] = []
+        for q in json.load(open(S + 'rails.json')):
+            k = [near.query_ball_point([x, y, q['z']], 2.1) for x, y, _ in q['way']]
+            head['carts'].append([np.median(asis[px[w][:, 1], px[w][:, 0]], axis=0).round(4).tolist() if len(w) > 60 else None for w in k])
     if os.path.exists(S + ROOM + '.chairs.json'):  # each one with the light there is around it
         px = (f['uv'] * SIDE).astype(int).clip(0, SIDE - 1)
         near = f['V'] + f['N'] * .3
@@ -351,6 +359,8 @@ def finish():
             k = np.linalg.norm(near - [x, y, z + .5], axis=1) < 1.3
             if k.any():
                 head['chairs'].append([x, y, z, a, *(float(v_) for v_ in np.median(asis[px[k][:, 1], px[k][:, 0]], axis=0).round(4))])
+    if ROOM in ('sur', 'norte', 'oeste', 'mirador'):  # what faces a room, through a window, is for the code to tell
+        f, L, high, ident = outside(f, L, high, ident)
     f, L, high, ident = fewer(f, L, high, ident)
     fine = np.repeat(np.where(np.isin(f['names'][f['kind']], ('stone', 'floor', 'rubble')), 512, 128), 3)[:, None]  # the grain asks for less than the joints
     L = (L * fine).round() / fine
@@ -440,17 +450,65 @@ def fewer(f, L, high, ident):
             join(L, new['all_'][..., 2:]), join(high, high[a]), join(ident, ident[a]))
 
 
+def outside(f, L, high, ident):
+    """Only what has the air of outdoors before it (indoors.py): the far side of a wall, seen through its windows, is let go."""
+    q = np.load(S + 'air.npz')
+    size, lo, D = q['size'], q['lo'], float(q['d'])
+    air = np.unpackbits(q['air'])[:np.prod(size)].reshape(size).astype(bool)
+    c, n = f['V'].reshape(-1, 3, 3), f['N'].reshape(-1, 3, 3).mean(1)
+    seen, all_ = np.zeros(len(c)), np.linalg.norm(np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]), axis=1) / 2
+    spots = [(i / 6, j / 6, 1 - (i + j) / 6) for i in range(1, 5) for j in range(1, 6 - i)]
+    for w in spots:
+        p = (c * np.array(w)[None, :, None]).sum(1)
+        hit = np.zeros(len(c), bool)
+        for s in (.2, .45, .7):
+            k = ((p + unit(n) * s - lo) / D).astype(int)
+            far = ((k < 0) | (k >= size)).any(1)
+            k = np.clip(k, 0, size - 1)
+            hit |= far | air[k[:, 0], k[:, 1], k[:, 2]]
+        seen += hit
+    names = f['names'][f['kind']]
+    keep = (seen > 0) | ~np.isin(names, ('stone', 'floor', 'rubble', 'deck', 'thing', 'white', 'ply', 'dark', 'tile'))
+    # On the terrace, and around it, all there is belongs to it: its awnings hide it from the air.
+    keep |= (c[:, :, 2].mean(1) > 11) & (c[:, :, 1].mean(1) > 46) & (c[:, :, 0].mean(1) < 22)
+    # And the ground goes on under the skirting and the stairs, wherever one walks beside it.
+    floor, walked = json.load(open(S + 'floor.json')), np.fromfile(S + 'floor.u16', np.uint16).reshape(-1, 4).astype(int)
+    who = [k for k, r in enumerate(json.load(open(S + 'rooms.json'))) if r['id'] in ('sur', 'norte', 'oeste')]
+    walked = walked[np.isin(walked[:, 3], who)]
+    flat = np.where(~keep & (names == 'floor') & (n[:, 2] > .9))[0]
+    if len(flat):
+        from scipy.spatial import cKDTree
+        beside = cKDTree(np.c_[floor['x'] + (walked[:, 0] + .5) * floor['d'], floor['y'] + (walked[:, 1] + .5) * floor['d'], (walked[:, 2] / 1000 - 20) * 6])
+        keep[flat] = beside.query(c[flat].mean(1) * [1, 1, 6], distance_upper_bound=2.2)[0] < 2.2
+    print('  de dentro, fuera', int((~keep).sum()), 'de', len(keep), 'm2', round(float(all_[~keep].sum())), {str(m): round(float(all_[~keep & (names == m)].sum())) for m in np.unique(names[~keep])})
+    three = np.repeat(keep, 3)
+    n_ = len(keep)
+    size_ = {k: len(f[k]) if np.ndim(f[k]) else 0 for k in f}
+    new = {k: f[k][three] if m == 3 * n_ else f[k][keep] if m == n_ else f[k] for k, m in size_.items()}
+    pick = lambda v: v[three] if len(v) == 3 * n_ else v[keep]
+    return new, pick(L), pick(high), pick(ident)
+
+
 def hall(f):
-    """The box of the room, for what is reflected: in each direction, the plane with most surface."""
+    """The box of the room, for what is reflected: on each side of whoever walks it, the plane with most surface."""
+    who = [r for r in json.load(open(S + 'rooms.json')) if r['id'] == ROOM][0]
+    eye = np.median(np.array(who['eyes'], float), 0) + [0, 0, 1.6]
     c = f['V'].reshape(-1, 3, 3)
     n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0])
     a = np.linalg.norm(n, axis=1) * (f['near'] < 12)
     n, res = unit(n), []
     for s in (1, -1):
         for j in range(3):
-            k = n[:, j] * s > .98
+            k = (n[:, j] * s > .98) & ((eye[j] - c[:, :, j].mean(1)) * s > .9)
+            if not k.any():
+                res.append(round(float(who['solid'][0][j + (0 if s > 0 else 3)]), 2))
+                continue
             z = (c[k][:, :, j].mean(1) * 5).round().astype(int)
-            res.append(round(float((np.bincount(z - z.min(), a[k]).argmax() + z.min()) / 5), 2))
+            size = np.bincount(z - z.min(), a[k])
+            if j == 2 and s < 0 and size.max() < .1 * a[n[:, 2] > .98].sum():  # nothing level overhead: a roof that slopes
+                res.append(round(float(who['solid'][0][5]), 2))
+                continue
+            res.append(round(float((size.argmax() + z.min()) / 5), 2))
     return res
 
 
@@ -556,7 +614,7 @@ def bake():
         o_ = bpy.data.objects.new('foco', spot)
         way = Vector(way).normalized()
         # a bulb would keep its own light in: that of the rings comes from right under theirs
-        o_.location, o_.rotation_euler = o + (Vector((0, 0, -.09)) if k in ('ring', 'bulb') else way * .02), way.to_track_quat('-Z', 'Y').to_euler()
+        o_.location, o_.rotation_euler = o + (Vector((0, 0, -.09)) if k in ('ring', 'bulb') else way * (.09 if k == 'step' else .02)), way.to_track_quat('-Z', 'Y').to_euler()
         sc.collection.objects.link(o_)
         lamps.append((spot, watts))
     say('focos', len(lamps))

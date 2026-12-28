@@ -7,6 +7,7 @@ the edges; closer together near the path, and one in four spread all over, for
 when the monastery is seen whole from the air. They come in two halves: the first is already the whole monastery.
 """
 import json
+import os
 import sys
 import numpy as np
 
@@ -40,7 +41,11 @@ for p in m['parts']:
     wide = np.where(far < 60, 1., .15) * (1 + (normal[:, 2] > 0) * 1.5)
     made = MADE.get(p['m'], 0)
     kind = {'terrain': 1, 'grass': 1, 'earth': 1, 'road': 1}.get(p['m'], 0)
-    faces.append((T[keep], light[I][keep], (area * w * fall)[keep], (area * max(w, .25) * wide)[keep], kind, made))
+    lift = ((T[:, :, :2] > [1.9, 55.2]) & (T[:, :, :2] < [4.4, 57.75])).all((1, 2)) & (p['m'] == 'steel')
+    terrace = (T[:, :, 2] > 11.3).all(1) & (T[:, :, 2] < 12.6).all(1) & (normal[:, 2] > .99 * 2 * area) & (p['m'] == 'canopy')
+    hall = (p['m'] == 'cloth') & (T[:, :, 2].max(1) < 4.3) & (T[:, :, 0].min(1) > 18) & (T[:, :, 0].max(1) < 25.8) & (T[:, :, 1].max(1) < 20.2)
+    made = np.where(lift | terrace | hall, MADE['beam'], made)  # timber, whatever the export says (see pieces.py)
+    faces.append((T[keep], light[I][keep], (area * w * fall)[keep], (area * max(w, .25) * wide)[keep], kind, made[keep]))
     if kind or p['m'] in ('kalwall', 'cloth', 'film', 'leaf'):
         continue
     # Edges where the surface turns: they draw the architecture.
@@ -59,7 +64,7 @@ for p in m['parts']:
     A = V[src[sharp]]
     long = np.linalg.norm(A[:, 1] - A[:, 0], axis=1)
     keep = (long > .06) & keep[f[sharp]]
-    edges.append((A[keep], light[src[sharp]][keep], (long * w * fall[f[sharp]])[keep], (long * w * wide[f[sharp]])[keep], 2, made))
+    edges.append((A[keep], light[src[sharp]][keep], (long * w * fall[f[sharp]])[keep], (long * w * wide[f[sharp]])[keep], 2, made[f[sharp]][keep]))
 
 
 def draw(items, n, corners, how):
@@ -67,7 +72,7 @@ def draw(items, n, corners, how):
     pick = np.searchsorted(np.cumsum(w) / w.sum(), rng.random(n)).clip(0, len(w) - 1)
     P, L = np.concatenate([i[0] for i in items])[pick], np.concatenate([i[1] for i in items])[pick]
     a = rng.dirichlet(np.ones(corners), n)
-    kinds = np.concatenate([np.full(len(i[2]), i[4] + 4 * i[5]) for i in items])[pick]
+    kinds = np.concatenate([i[4] + 4 * i[5] for i in items])[pick]
     return (P * a[:, :, None]).sum(1), (L * a).sum(1), kinds
 
 
@@ -77,6 +82,15 @@ lo, size = P.min(0), (P.max(0) - P.min(0)).max()
 Q = np.round((P - lo) / size * 65535).astype(np.uint16)
 W = (np.clip(np.sqrt(L), 0, 1) * 255).astype(np.uint16) | (K.astype(np.uint16) << 8)
 half = rng.permutation(N) < N // 3
+if os.path.exists(S + 'trees.json'):  # and the trees by the gate, which are not in the model
+    for kind, x, y, z, tall, wide in json.load(open(S + 'trees.json')):
+        n = int(260 * tall)
+        h, a = rng.random(n) ** .8, rng.random(n) * 2 * np.pi
+        r = wide / 2 * (np.minimum(1, h * 7) * (1 - h) ** .62 * 1.15 if kind == 'cypress' else np.sqrt(np.maximum(0, 1 - (h * 1.6 - .75) ** 2))) * (.7 + .3 * rng.random(n))
+        p = np.c_[x + np.cos(a) * r, y + np.sin(a) * r, z + (.05 + .95 * h) * tall]
+        Q = np.r_[Q, np.round((p - lo) / size * 65535).astype(np.uint16)]
+        W = np.r_[W, (90 + 110 * rng.random(n)).astype(np.uint16) | np.uint16(4 * MADE['leaf'] << 8)]
+        half = np.r_[half, rng.random(n) < 1 / 3]
 
 
 def curve(q):

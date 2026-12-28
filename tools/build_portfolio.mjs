@@ -66,7 +66,7 @@ function drawerPage() {
           </li>`,
     )
     .join("");
-  const preload = ["vendor/three/build/three.module.min.js", "vendor/three/build/three.core.min.js", "vendor/three/addons/loaders/GLTFLoader.js", "vendor/three/addons/utils/BufferGeometryUtils.js", "vendor/three/addons/libs/meshopt_decoder.module.js", "scripts/space/archive.js", "scripts/space/reveal.js", "scripts/space/folders.js", "scripts/space/labels.js", "scripts/space/departure.js", "scripts/drawers.js", "scripts/projects.js"]
+  const preload = ["vendor/three/build/three.module.min.js", "vendor/three/build/three.core.min.js", "vendor/three/addons/loaders/GLTFLoader.js", "vendor/three/addons/utils/BufferGeometryUtils.js", "vendor/three/addons/libs/meshopt_decoder.module.js", "scripts/space/archive.js", "scripts/space/reveal.js", "scripts/space/folders.js", "scripts/space/poster.js", "scripts/space/labels.js", "scripts/space/departure.js", "scripts/drawers.js", "scripts/projects.js"]
     .map((file) => `\n    <link rel="modulepreload" href="../${file}" />`)
     .join("");
   return `${head({

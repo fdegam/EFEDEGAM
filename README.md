@@ -42,10 +42,12 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 | `scripts/portfolio/walk.js`        | Paseo libre por el monasterio, sala a sala; se entra pulsando la botella |
 | `scripts/portfolio/walk-materials.js` | Piedra, madera, hierba y lo demás del paseo, sin imágenes   |
 | `scripts/portfolio/walk-finish.js` | Materiales de las salas rehechas pieza a pieza: veta, sillares, acero, reflejos y las telas y chapas que se transparentan |
-| `scripts/portfolio/walk-plants.js` | Jardín del apiario y arbustos de puntos del cultivo, hechos al llegar |
+| `scripts/portfolio/walk-plants.js` | Jardines del claustro, la entrada y el apiario, árbol y cipreses de la portada y arbustos del cultivo: todo de puntos y hecho al llegar |
+| `scripts/portfolio/walk-carts.js` | Los cuatro carros de la sala de barricas: van y vienen por su vía y se paran si alguien se acerca |
 | `scripts/portfolio/walk-files.js` | Descarga y abre los archivos del paseo en segundo plano, para que la imagen no se pare |
 | `scripts/space/archive.js`          | Archivo compartido por la sala y el portfolio: luz y cajones |
 | `scripts/space/folders.js`          | Carpetas del cajón 023 y su animación                       |
+| `scripts/space/poster.js`           | Cartel de la carpeta: se despliega al abrir y se pliega al volver |
 | `styles/space.css`                  | Presentación y adaptación a pantallas                       |
 | `styles/noscript.css`               | Acceso a los proyectos sin JavaScript                       |
 | `scripts/space/app.js`              | La sala: renderizado, entrada, navegación y cajones         |
@@ -84,6 +86,10 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 | `tools/walk/lights.py`             | Sitúa las luces eléctricas de los renders: apliques, luces de suelo, postes del mirador, apiario y coronas de barricas |
 | `tools/walk/carts.py`              | Recupera del modelo original los carritos colgados de la sala de barricas, que al aligerar habían quedado deformes |
 | `tools/walk/monsalud.py`           | Talla lo que la piedra antigua tiene en Monsalud: bóvedas y capiteles de la sala capitular, bóvedas del claustro, portada y fachada de la iglesia. Nunca toca la intervención |
+| `tools/walk/rails.py`              | Lee en el modelo por dónde va la vía de los carros y comprueba que nunca se toquen ni rocen nada |
+| `tools/walk/ground.py`             | Iguala el terreno con la puerta lateral de la iglesia, limpia su tarima y amplía por dónde se camina para rodear el monasterio |
+| `tools/walk/beds.py`               | Busca la tierra libre de la entrada y del apiario, donde se planta como en el claustro |
+| `tools/walk/trees.py`              | Sitúa el árbol y los cipreses de la portada, que no estaban en el modelo |
 | `tools/walk/mirrors.cjs`           | Mira cada sala una vez y guarda lo que reflejan sus materiales, para no calcularlo al pasear |
 | `tests/`                            | Comprobaciones de la entrada, acceso sin 3D e interacciones |
 

@@ -9,7 +9,7 @@ import { pointsOf } from "./bottle-points.js";
  * level when the bottle is tilted, late and swaying.
  * Drag to turn it, or by the neck to tilt it; press it to go through the cup on
  * its label into the monastery (walk.js) or, where that can't be, to come
- * close, and again to step back. A second later the project's panels come out from behind it
+ * close, and again to step back. Once it has taken shape, the project's panels come out from behind it
  * (panels.js): drag them round, and press one to see it whole.
  */
 
@@ -300,7 +300,7 @@ export async function raise(figure) {
     level.applyMatrix3(turned.setFromMatrix4(bottle.matrixWorld).transpose());
     mead.value.set(level.x, level.y, level.z, levelFor(level));
     ripple.value.set(state.stir * 0.022, phase, state.swirl * 0.16);
-    shadow.material.uniforms.strength.value = 0.5 * Math.max(0, 1 - (Math.abs(state.pitch - FRONT) + Math.abs(state.roll)) * 1.1);
+    shadow.material.uniforms.strength.value = 0.5 * THREE.MathUtils.smoothstep(cloud.uniforms.come.value, 0.1, 0.8) * Math.max(0, 1 - (Math.abs(state.pitch - FRONT) + Math.abs(state.roll)) * 1.1);
     ring.place(state.near);
     cloud.uniforms.scale.value = (canvas.height / 2) * camera.projectionMatrix.elements[5];
     cloud.uniforms.burst.value = THREE.MathUtils.smoothstep(state.dive, 0.45, 1);
@@ -532,6 +532,11 @@ export async function raise(figure) {
   document.addEventListener("close", () => ((last = 0), invalidate()), true); // back from a panel seen whole
   document.addEventListener("visibilitychange", () => ((last = 0), invalidate()));
 
+  // If it took so long that its picture is already there, it does not form again.
+  if (getComputedStyle(figure.querySelector(".stage-box img")).visibility === "visible") {
+    cloud.uniforms.come.value = print.material.uniforms.shown.value = 1;
+    state.yaw = 0;
+  }
   figure.querySelector(".stage-box").append(canvas);
   new ResizeObserver(resize).observe(figure.querySelector(".stage-box"));
   resize();
@@ -570,8 +575,8 @@ export async function raise(figure) {
         Object.assign(state, { near: 0, focus: 0 });
       }
       invalidate();
-      // The bottle first, alone; a second later, the panels.
-      if (visible) waiting ||= setTimeout(() => (ring.comeOut(), invalidate()), 1000);
+      // The bottle first, alone; as soon as it has taken shape, the panels.
+      if (visible) waiting ||= setTimeout(() => (ring.comeOut(), invalidate()), reduced.matches ? 1000 : 1700);
     },
     { threshold: 0.25 },
   ).observe(canvas);

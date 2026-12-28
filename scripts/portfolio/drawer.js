@@ -5,7 +5,7 @@ import { specialDrawers } from "../drawers.js";
 import { projects } from "../projects.js";
 import { asset, batchDrawers, findDrawers, loadEnvironment, loadLightmaps, viewInto, withLightmap } from "../space/archive.js";
 import { prerender, warm } from "../space/departure.js";
-import { buildFolders, paperOver } from "../space/folders.js";
+import { buildFolders } from "../space/folders.js";
 import { addDrawerLabels } from "../space/labels.js";
 
 /**
@@ -53,7 +53,7 @@ function frameView(centred = 0) {
 function resize() {
   if (!ready) return;
   renderer.setSize(innerWidth, innerHeight, false);
-  frameView(folders.out ?? 0);
+  frameView(folders.lifted);
   invalidate();
 }
 function draw(time) {
@@ -63,8 +63,8 @@ function draw(time) {
   const moving = folders.update(dt, 0);
   const out = folders.out;
   if (going) {
-    sheet.style.opacity = paperOver(out);
-    frameView(THREE.MathUtils.smoothstep(out ?? 0, 0.1, 0.62));
+    sheet.style.opacity = folders.white;
+    frameView(THREE.MathUtils.smoothstep(folders.lifted, 0.1, 0.62));
     if (out === null) arrived();
     else if (out === 1 && !going.left) {
       going.left = true;
@@ -205,7 +205,7 @@ async function start() {
     resize();
     await renderer.compileAsync(scene, camera);
     const returning = projects.findIndex((p) => p.slug === params.get("carpeta"));
-    if (returning >= 0 && !reduced.matches) giveBack(returning, 0.62);
+    if (returning >= 0 && !reduced.matches) giveBack(returning, folders.openAt(returning));
     else if (returning >= 0) history.replaceState(null, "", location.pathname);
     if (links.includes(document.activeElement)) hover(links.indexOf(document.activeElement));
     invalidate();

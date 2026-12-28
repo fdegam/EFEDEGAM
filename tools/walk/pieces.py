@@ -33,8 +33,9 @@ own = np.array(rooms[at]['solid'][0])
 lo, hi = own[:3] - 2.4, own[3:] + 2.4
 OUT = ROOM in ('sur', 'norte', 'oeste', 'mirador')  # outdoors: all that is seen, whatever it belongs to
 AROUND = [np.array(q) for q in rooms[at]['solid']] if OUT or ROOM in ('zaguan', 'sacristia') else [own]
-if OUT:
-    seen_ = seen_ * (np.fromfile(S + 'inner.u8', np.uint8) == 0)  # what is indoors, the walk writes as code
+if OUT or ROOM == 'claustro':
+    if OUT:
+        seen_ = seen_ * (np.fromfile(S + 'inner.u8', np.uint8) == 0)  # what is indoors, the walk writes as code
     # but the frame behind the wavy front is guessed through it, wherever that front is seen
     through, wavy, base = np.fromfile(S + 'through.u8', np.uint8) > 0, [], 0
     mid_ = []
@@ -53,6 +54,15 @@ if OUT:
     if len(wavy) and len(mid_):
         seen_[mid_[cKDTree(wavy).query(mid_[:, :3], distance_upper_bound=4.6)[0] < 4.6, 3].astype(int)] = 1
     within = np.fromfile(S + 'inner.u8', np.uint8) > 0
+if ROOM == 'cilla':  # the wavy sheet by its side, that a blind board used to hide: whole
+    base = 0
+    for p in model['parts']:
+        n = p['t'] // 3
+        if p['m'] == 'kalwall':
+            P = data[p['p']:p['p'] + p['n'] * 12].view(np.float32).reshape(-1, 3)
+            c = P[data[p['i']:p['i'] + p['t'] * 4].view(np.uint32).reshape(-1, 3)].mean(1)
+            seen_[base:base + n][((c > [-4.84, 15, -2]) & (c < [-4.69, 20.4, 7.5])).all(1)] = 1
+        base += n
 if len(AROUND) > 1:
     lo, hi = np.min([q[:3] for q in AROUND], 0) - 2.4, np.max([q[3:] for q in AROUND], 0) + 2.4
     own = np.r_[lo + 2.4, hi - 2.4]
@@ -93,6 +103,23 @@ for p in model['parts']:
         w = np.where(l == j)[0]
         a, f = np.unique(k[w], return_inverse=True)
         pieces.append(dict(m=p['m'], v=u[a] / 1000., f=f.reshape(-1, 3), near=near[t[w]], see=(s & near)[t[w]], id=base + t[w], ink=int(ink[w[0]])))
+# The posts and ties of the lift are timber, and so are the floor and the steps of the terrace, under its awnings.
+LIFT = np.array([[1.9, 55.2], [4.4, 57.75]])
+for q in pieces:
+    v = q['v']
+    if q['m'] == 'steel' and (v[:, :2] > LIFT[0]).all() and (v[:, :2] < LIFT[1]).all():
+        q['m'] = 'beam'
+    elif q['m'] == 'canopy' and 10 < v[:, 2].min() and v[:, 2].max() < 12.6 and np.ptp(v[:, 1]) > 3:
+        c = v[q['f']]
+        n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0])
+        a = np.linalg.norm(n, axis=1)
+        if a[(abs(n[:, 2]) > .99 * a) | (abs(n[:, 2]) < .02 * a)].sum() > .9 * a.sum():
+            q.update(m='deck', terrace=True)
+# The arches over the boards of the entrance are of the same dark timber as the towers beside them.
+for q in pieces:
+    v = q['v']
+    if q['m'] == 'cloth' and v[:, 0].max() - v[:, 0].min() < .7 and v[:, 2].max() < 4.3 and v[:, 0].min() > 18 and v[:, 0].max() < 25.8 and v[:, 1].max() < 20.2:
+        q['m'] = 'dark'
 say(len(pieces), 'piezas')
 
 # ------------------------------------------------------------------ what is drawn
@@ -1171,7 +1198,15 @@ if not OUT and not CHAPTER:
 for q in pieces:
     m, v = q['m'], q['v']
     size, t = np.ptp(v, axis=0), len(q['f'])
-    part = m in ('stone', 'floor') or t > 400 and m in ('kalwall', 'canopy') or max(size) > 16 and t > 12 and m not in ('deck', 'pipe')
+    if m == 'kalwall' and t < 200 and size[0] < .2 and -4.9 < v[:, 0].min() < -4.8 and 15 < v[:, 1].min() and v[:, 1].max() < 20.5 and size[2] > 5:
+        # the blind board behind a wavy sheet: only its rim, so that the sheet is seen from both rooms
+        gone[q['id']] = 1
+        a, b, e = v.min(0), v.max(0), .06
+        for x in ((a[2], a[2] + .1), (b[2] - .1, b[2])):
+            w = np.array([[i, j, k] for i in (a[0] + .01, b[0]) for j in (a[1], b[1]) for k in x])
+            flat(dict(m='kalwall', v=w, f=np.array([(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)])), .003, wood=False)
+        continue
+    part = m in ('stone', 'floor') or 'terrace' in q or t > 400 and m in ('kalwall', 'canopy') or max(size) > 16 and t > 12 and m not in ('deck', 'pipe')
     if m == 'canopy':  # the terrace has the look of its awnings, but it is no cloth: floor, steps and posts stand upright or lie level
         n = np.cross(v[q['f'][:, 1]] - v[q['f'][:, 0]], v[q['f'][:, 2]] - v[q['f'][:, 0]])
         a = np.linalg.norm(n, axis=1)
@@ -1295,23 +1330,96 @@ for q in pieces:
             if len(F):
                 x0 = V.min(0)
                 add(m, np.outer(V[:, 0], X) + np.outer(V[:, 1], Y) + n * d, np.tile(n, (len(V), 1)), np.c_[V - x0, np.zeros(len(V))], F, 1.)
-    elif m in ('kalwall', 'canopy', 'dais') and t > 400:
-        kind = 'repasada'
+    elif m in ('kalwall', 'canopy', 'dais') and t > 400 or 'terrace' in q:
+        kind = 'tarima' if 'terrace' in q else 'repasada'
         rough(q, m, q['f'][q['near']], 35)
     else:
         flat(dict(q, f=q['f'][q['near']]) if part else q, BEVEL.get(m, 0), wood=m not in ('steel', 'tank', 'node', 'kalwall', 'canopy', 'dais'))
     count[(m, kind)] = count.get((m, kind), 0) + 1
-# the hanging carts, as they were drawn
+# the hanging carts, as they were drawn: apart from the room, since they move (rails.py says where)
 if ROOM == 'barricas' and os.path.exists(S + 'carts.json'):
     first = 0
     boxes = [np.array(q['box']) for q in json.load(open(S + 'carts.json'))]
     out = [x if x[0] != 'arch' else (*x[:6], x[6][~np.any([((x[1][x[6]] > b[:3]) & (x[1][x[6]] < b[3:])).all((1, 2)) for b in boxes], axis=0)]) for x in out]
     out = [x for x in out if len(x[6])]
-    for q in json.load(open(S + 'carts.json')):
-        V = np.array(q['v'])
-        F = np.array(q['f'])
+    heads, blob_ = [], b''
+    for q, r_ in list(zip(json.load(open(S + 'carts.json')), json.load(open(S + 'rails.json'))))[1:3]:  # one that hangs low, one that hangs high
+        V, a = np.array(q['v']) - q['barrel'][:3], r_['way'][r_['rest']][2]
+        V = V @ np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+        F, keep_ = np.array(q['f']), len(out)
         loose('steel', V, F, V[F] - V.mean(0))
+        new_, out = out[keep_:], out[:keep_]
+        one, T_, base_ = [], [], 0
+        for x in new_:
+            w = np.zeros((len(x[1]), 13), np.float32)
+            w[:, :3], w[:, 3:6] = x[1], x[2]
+            one.append(w)
+            T_.append(np.array(x[6]) + base_)
+            base_ += len(w)
+        one, T_ = np.concatenate(one), np.concatenate(T_).astype(np.uint32)
+        heads.append(dict(m='cart', n=len(one), t=T_.size, v=len(blob_), i=len(blob_) + one.nbytes))
+        blob_ += one.tobytes() + T_.tobytes()
+    json.dump(heads, open(S + 'cart.one.json', 'w'))
+    open(S + 'cart.one.bin', 'wb').write(blob_)
     count[('carros', 'originales')] = len(boxes)
+# the cabin of the lift, at rest between the offices and the laboratory: timber and glass, hung from four cables
+def cabin():
+    x0, x1, y0, y1, z0, z1 = 2.31, 3.97, 55.62, 57.30, 6.56, 8.92
+
+    def bar(m, *q, e=.004):
+        w = np.array([[x, y, z] for x in q[0:4:3] for y in q[1:5:3] for z in q[2:6:3]])
+        w = w[[0, 1, 2, 3, 4, 5, 6, 7]]
+        flat(dict(m=m, v=w, f=np.array([(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)])), e, wood=m == 'beam')
+    p, h = .075, .11  # its posts, and the rims below and above
+    for a, b in ((z0, z0 + h), (z1 - h, z1)):
+        for y in (y0, y1 - p):
+            bar('beam', x0, y, a, x1, y + p, b)
+        for x in (x0, x1 - p):
+            bar('beam', x, y0 + p, a, x + p, y1 - p, b)
+        bar('deck', x0 + p, y0 + p, a + .02, x1 - p, y1 - p, b - .012, e=0)
+    for x in (x0, x1 - p):
+        for y in (y0, y1 - p):
+            bar('beam', x, y, z0 + h, x + p, y + p, z1 - h)
+    # three sides of glass, with a rail at the height of the hand; the fourth, of boards
+    low, top, mid = z0 + h, z1 - h, z0 + h + .92
+    for x in (x0 + .015, x1 - .060):
+        bar('beam', x, y0 + p, mid, x + .045, y1 - p, mid + .06)
+    n = 9
+    wide = (x1 - x0 - 2 * p) / n
+    for i in range(n):
+        bar('beam', x0 + p + i * wide + .002, y1 - .055, low, x0 + p + (i + 1) * wide - .002, y1 - .030, top, e=.002)
+    middle = (x0 + x1) / 2
+    for a, b in ((x0 + p, middle - .003), (middle + .003, x1 - p)):  # the two leaves of the door
+        for x in (a, b - .045):
+            bar('beam', x, y0 + .015, low + .004, x + .045, y0 + .055, top - .004, e=.003)
+        for z in (low + .004, top - .064):
+            bar('beam', a + .045, y0 + .015, z, b - .045, y0 + .055, z + .06, e=.003)
+    rod('rail', [x0 + .16, y1 - .13, mid + .03], [x1 - .16, y1 - .13, mid + .03], .019, 14)
+    for x in (x0 + .32, x1 - .32):
+        rod('steel', [x, y1 - .13, mid + .03], [x, y1 - .05, mid + .03], .008, 8, 0)
+    # what it hangs from
+    for x in (x0, x1 - .10):
+        bar('beam', x, (y0 + y1) / 2 - .06, z1, x + .10, (y0 + y1) / 2 + .06, z1 + .10)
+    bar('beam', x0, (y0 + y1) / 2 - .06, z1 + .10, x1, (y0 + y1) / 2 + .06, z1 + .22)
+    for x in (middle - .12, middle - .04, middle + .04, middle + .12):
+        rod('steel', [x, (y0 + y1) / 2, z1 + .22], [x, (y0 + y1) / 2, 14.5], .007, 6, 0)
+    panes = [[x, y0 + p, a, x + .012, y1 - p, b] for x in (x0 + .031, x1 - .043) for a, b in ((low, mid), (mid + .06, top))]
+    panes += [[a + .045, y0 + .029, low + .064, b - .045, y0 + .041, top - .064] for a, b in ((x0 + p, middle - .003), (middle + .003, x1 - p))]
+    json.dump([[round(float(v), 4) for v in q] for q in panes], open(S + 'lift.json', 'w'))
+    count[('cabina', 'del ascensor')] = 1
+
+
+if ROOM in ('escalera', 'primera', 'laboratorio'):
+    cabin()
+if ROOM in ('iglesia', 'sur', 'norte'):  # the sill of the transept's door: the timber floor goes through it, whole
+    w = np.array([[x, y, z] for x in (49.82, 51.02) for y in (54.36, 57.5) for z in (0., .1)])
+    flat(dict(m='deck', v=w, f=np.array([(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)])), .004, wood=False)
+if ROOM in ('cilla', 'zaguan'):  # a batten behind each joint of the wavy sheet, where one saw through
+    # the joint is open on the flank of a wave: from the store it is closed there, from the entrance, before it
+    for low, high in ((16.326, 16.338), (17.316, 17.328), (18.306, 18.339), (19.319, 19.329)):
+        deep, along = ((-4.771, -4.738), (low, high)) if ROOM == 'cilla' else ((-4.768, -4.762), (low - .009, high + .007))
+        w = np.array([[x, y, z] for x in deep for y in along for z in (-1.55, 7.4)])
+        flat(dict(m='kalwall', v=w, f=np.array([(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)])), .001, wood=False)
 # the lamps of the renders: a can on the wall, a glass in the ground, a bulb in its ring
 for k_, x, y, z, *way, watts in json.load(open(S + 'lamps.json')) if os.path.exists(S + 'lamps.json') else []:
     o = np.array([x, y, z])

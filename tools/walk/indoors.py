@@ -4,7 +4,7 @@
 
 The air outdoors is poured over the model as a ball too big for the windows; from where
 it reaches, and from wherever one walks outdoors, it goes on a little, into corners and jambs. A triangle that air does not
-touch on either side is indoors. Writes MODEL/inner.u8, one byte for each triangle.
+touch on either side is indoors. Writes MODEL/inner.u8, one byte for each triangle, and that air in MODEL/air.npz.
 """
 import json, sys
 import numpy as np
@@ -13,7 +13,7 @@ from scipy.spatial import cKDTree
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-S, D, BALL, ON = sys.argv[1] + '/', .3, 1.5, 1.05
+S, D, BALL, ON = sys.argv[1] + '/', .3, 1.5, 1.5
 model = json.load(open(S + 'm.json'))
 data = np.fromfile(S + 'm.bin', np.uint8)
 P, F, kind, base = [], [], [], 0
@@ -26,6 +26,7 @@ P, F, kind = np.concatenate(P), np.concatenate(F), np.array(kind)
 corners = P[F]
 ground = np.isin(kind, ['lawn', 'terrain', 'road', 'grass', 'earth'])
 build = ~ground & ~np.isin(kind, ['leaf', 'trunk', 'kalwall', 'tile', 'canopy', 'cloth', 'inox', 'tyre', 'rim', 'iron', 'paint'])
+build |= (kind == 'cloth') & (corners[:, :, 2].max(1) < 4.3) & (corners[:, :, 0].min(1) > 18) & (corners[:, :, 0].max(1) < 25.8) & (corners[:, :, 1].max(1) < 20.2)  # the arches of the entrance
 eyes = np.array([p for r in json.load(open(S + 'rooms.json')) for p in r['eyes']])
 lo, hi = eyes.min(0) - [14, 14, 5], eyes.max(0) + [14, 14, 9]  # as far as one walks
 size = np.ceil((hi - lo) / D).astype(int)
@@ -61,9 +62,34 @@ for up in range(round(7 / D)):
     h = np.minimum(k + up, size[2] - 1)
     open_ &= ~solid[i, j, h]
     air[i[open_], j[open_], h[open_]] = True
-air &= ~solid
-air = nd.binary_dilation(air, iterations=round(ON / D), mask=~solid)
-air = nd.binary_dilation(air)
+# And wherever there is nothing overhead, however narrow: between two apses, behind a buttress.
+sky = ~np.maximum.accumulate(solid[:, :, ::-1], 2)[:, :, ::-1]
+air = (air | sky) & ~solid
+# The church and the entrance have holes a ball that big goes through; but they are indoors: from
+# where one walks up to their vault, and to the sides as far as the walls and the thickness of the doors.
+cells = np.fromfile(S + 'floor.u16', np.uint16).reshape(-1, 4).astype(int)
+cells = cells[[names[r] in ('iglesia', 'zaguan') for r in cells[:, 3]]]
+i, j, k = ((np.c_[floor['x'] + (cells[:, 0] + .5) * floor['d'], floor['y'] + (cells[:, 1] + .5) * floor['d'], cells[:, 2] / 1000 - 20 + .8] - lo) / D).astype(int).T
+shut, open_ = np.zeros(size, bool), np.ones(len(i), bool)
+for up in range(-2, round(18 / D)):
+    h = np.minimum(k + up, size[2] - 1)
+    open_ &= ~solid[i, j, h] | (up < 1)
+    shut[i[open_], j[open_], h[open_]] = True
+core = nd.binary_closing(np.pad(shut.any(2), 20), iterations=4)[20:-20, 20:-20, None]
+plan = nd.binary_closing(np.pad(shut.any(2), 20), iterations=10)[20:-20, 20:-20]
+plan = nd.binary_dilation(plan, iterations=round(1.2 / D))[:, :, None]  # no further than its own walls
+print('aire que no lo es', int((shut & air).sum()), 'de', int(air.sum()), flush=True)
+air &= ~shut & ~nd.binary_dilation(shut, iterations=round(2.4 / D), mask=~solid & plan & (~sky | core))
+# Into corners and jambs, but not to where one walks indoors.
+air = nd.binary_dilation(air, iterations=round(ON / D), mask=~solid & ~shut)
+air = nd.binary_dilation(air) & ~shut
+# Two places by hand: the slit between the main apse and the next, too narrow for the grid, is
+# outdoors; the far end of the nave, seen through the transept's door, is not.
+for low, high, out_ in (((42., 67.1, .3), (42.6, 67.8, 11), True), ((22.2, 51., -.5), (28., 61.5, 11), False)):
+    a_, b_ = ((np.array(low) - lo) / D).astype(int), ((np.array(high) - lo) / D).astype(int) + 1
+    air[a_[0]:b_[0], a_[1]:b_[1], a_[2]:b_[2]] = out_
+# Where there is air of outdoors: light.py asks it of what was modelled again.
+np.savez_compressed(S + 'air.npz', air=np.packbits(air), size=size, lo=lo, d=D)
 A, B, C = corners[:, 0], corners[:, 1], corners[:, 2]
 normal = np.cross(B - A, C - A)
 normal /= np.linalg.norm(normal, axis=1)[:, None] + 1e-12
@@ -154,5 +180,11 @@ for t, ways, by in zip(up[odd], who, beside):
             bare += 1
             break
 print('a la vista desde fuera', bare)
+# And so is the narrow place on each side of the main apse, that no ball fits in: what those outdoors see there.
+looked = sum(np.fromfile(S + f"vis/room_{names.index(r)}.u8", np.uint8).astype(int) for r in ('sur', 'norte'))
+for x in (30.8, 39.):
+    nook = (looked > 0) & (centre > [x, 65.3, .3]).all(1) & (centre < [x + 2.2, 67.7, 11]).all(1)
+    print('junto al ábside', int((inner & nook).sum()))
+    inner[nook] = False
 inner.astype(np.uint8).tofile(S + 'inner.u8')
 print('dentro', int(inner.sum()), 'de', int(build.sum()))

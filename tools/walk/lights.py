@@ -4,6 +4,7 @@
 
 The wall behind the wavy front, washed from half way up and from the ground; the terrace,
 lit from its posts up to the awnings; the foot of the apiary's skin; the door of the tower;
+the small lights in the boards of the entrance;
 and the iron rings that hang in the barrel room. Writes MODEL/lamps.json, which pieces.py
 draws and light.py lights: [kind, x, y, z, towards x, y, z, watts].
 """
@@ -47,5 +48,11 @@ res.append(['none', 15.9, 73., .9, 0, 0, 1, 60])
 # The iron ring of the render of the barrels, over the ramp: three in a row, clear of the carts
 for y in (3.3, 8.4, 12.3):
     res.append(['ring', -6.42, y, 1.75, 0, 0, 3.7, 120])
+# The boards of the entrance, as in its render: a small light sunk in them every two steps, along both edges
+for k in range(7):
+    for y in (17.13, 18.78):
+        res.append(['step', 12.1 + 2.15 * k, y, -1.578, 0, 0, 1, 7])
+    for x in (26.14, 27.79):
+        res.append(['step', x, 20.1 + 2.15 * k, -1.578, 0, 0, 1, 7])
 json.dump([[k, *(round(float(v), 3) for v in q)] for k, *q in res], open(S + 'lamps.json', 'w'))
 print(len(res), 'luces', [q for q in res if q[0] == 'ring'][:4], [round(q[3], 2) for q in res[9:17]])

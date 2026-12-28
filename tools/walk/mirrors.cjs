@@ -29,7 +29,7 @@ const [, , MODEL, ...some] = process.argv,
     delete kept[room.id];
     delete room.mirror;
     fs.rmSync(`${OUT}${room.id}.espejo.webp`, { force: true });
-    if (!room.hall || room.hall[3] - room.hall[0] > 119) continue; // outdoors there is only the sky to reflect
+    if (!room.hall) continue;
     await page.evaluate((id) => __walk.load(__walk.rooms.findIndex((r) => r.id === id)), room.id);
     await page.waitForFunction((id) => __walk.rooms.find((r) => r.id === id).group, room.id, { timeout: 60000 });
     const [strong, raw] = await page.evaluate(

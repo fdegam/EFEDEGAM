@@ -5,7 +5,7 @@ import { RoomNavigation } from "./navigation.js";
 import { pageOf, projects } from "../projects.js";
 import { specialDrawers } from "../drawers.js";
 import { about } from "../about.js";
-import { buildFolders, paperOver } from "./folders.js";
+import { buildFolders } from "./folders.js";
 import {
   batchDrawers,
   findDrawers,
@@ -1625,7 +1625,7 @@ function putFolderBack(index = null) {
 /** Each frame, while a folder is out. */
 function followFolder() {
   const { out } = folders;
-  folderSheet.style.opacity = paperOver(out);
+  folderSheet.style.opacity = folders.white;
   if (out === null) {
     taking = null;
     navigation.setEnabled(true);

@@ -139,6 +139,7 @@ const PATTERN = {
   rail: `c=grain(inn,who,210.);rough=.32;f0=.045;`,
 };
 PATTERN.glow = PATTERN.lamp;
+PATTERN.cart = PATTERN.steel;
 
 /** What turns its back on the sun has no need to ask whether something shades it. */
 const SUNLIT = THREE.ShaderChunk.lights_fragment_begin.replace("receiveShadow ) ? getShadow( directionalShadowMap", "receiveShadow && dot( geometryNormal, directLight.direction ) > 0. ) ? getShadow( directionalShadowMap");
@@ -158,21 +159,22 @@ export const indoors = { value: 0 };
 export const SHEER = new Set(["kalwall", "canopy", "cloth"]);
 export function dress(name, { sun, lamp, time, packed, room, phone, cover }) {
   const made = new THREE.MeshLambertMaterial({ color: new THREE.Color(...COLOUR[name]), side: THREE.DoubleSide });
-  const thin = SHEER.has(name);
+  const thin = SHEER.has(name),
+    lone = name === "chair" || name === "cart"; // drawn many times from one: it brings the light there is around each
   // Two places can share a sheet, and a sheet has two sides: each dot is veiled once.
   if (thin) Object.assign(made, { transparent: true, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
   made.name = name;
   if (phone) made.defines = { PHONE: 1 };
   made.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, room, { lamp, time, corner: { value: packed.corner }, size: { value: packed.size }, sol: { value: new THREE.Vector3(...sun) }, cover, dots, in_: indoors });
+    Object.assign(s.uniforms, { in_: indoors }, room, { lamp, time, corner: { value: packed.corner }, size: { value: packed.size }, sol: { value: new THREE.Vector3(...sun) }, cover, dots });
     s.vertexShader =
       `attribute float bent;attribute vec2 map,turn;attribute vec3 inner;attribute float tall;uniform vec3 corner;uniform float size;
-varying vec3 wp,gn,inn;varying vec2 at;varying float high;flat varying float who;\n${name === "chair" ? "attribute vec3 tone;varying vec3 around;\n" : ""}` +
+varying vec3 wp,gn,inn;varying vec2 at;varying float high;flat varying float who;\n${lone ? "attribute vec3 tone;varying vec3 around;\n" : ""}` +
       s.vertexShader
         .replace("#include <beginnormal_vertex>", "vec3 objectNormal=vec3(turn,1.-abs(turn.x)-abs(turn.y));if(objectNormal.z<0.)objectNormal.xy=(1.-abs(objectNormal.yx))*vec2(turn.x<0.?-1.:1.,turn.y<0.?-1.:1.);objectNormal=normalize(objectNormal);")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nwp=position*size+corner;gn=objectNormal;at=vec2(map.x,1.-map.y);inn=inner*16.;high=tall*32.;who=bent*257.;" + (name === "chair" ? "inn=wp;wp=(instanceMatrix*vec4(position,1.)).xyz;gn=normalize(mat3(instanceMatrix)*objectNormal);around=tone;" : ""));
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nwp=position*size+corner;gn=objectNormal;at=vec2(map.x,1.-map.y);inn=inner*16.;high=tall*32.;who=bent*257.;" + (lone ? "inn=wp;wp=(instanceMatrix*vec4(position,1.)).xyz;gn=normalize(mat3(instanceMatrix)*objectNormal);around=tone;" : ""));
     s.fragmentShader =
-      `${name === "chair" ? "varying vec3 around;" : ""}varying vec3 wp,gn,inn;varying vec2 at;varying float high;flat varying float who;uniform sampler2D light;uniform samplerCube mirror;uniform float power,shine,lamp,time;uniform vec3 probe,lo,hi,sol;uniform float in_;
+      `${lone ? "varying vec3 around;" : ""}varying vec3 wp,gn,inn;varying vec2 at;varying float high;flat varying float who;uniform sampler2D light;uniform samplerCube mirror;uniform float power,shine,lamp,time;uniform vec3 probe,lo,hi,sol;uniform float in_;
 float hb=0.,pale=0.,rough=.6,f0=.04,sheen=1.,metal=0.,px=.001;vec3 glows=vec3(0.);\n${name === "thing" ? `uniform sampler2D cover;const vec3 INKS[${INKS.length}]=vec3[${INKS.length}](${INKS.map((q) => `vec3(${q.map((v) => v.toFixed(4))})`)});\n` : ""}` +
       NOISE.replace(/\/\/ The turf as data[\s\S]*?\n}\n/, "") +
       KIT +
@@ -180,12 +182,12 @@ float hb=0.,pale=0.,rough=.6,f0=.04,sheen=1.,metal=0.,px=.001;vec3 glows=vec3(0.
         .replace("#include <color_fragment>", `vec3 c=diffuseColor.rgb;float dst=length(vViewPosition);px=max(length(dFdx(wp)),length(dFdy(wp)));{${PATTERN[name]}}diffuseColor.rgb=c;`)
         // The relief, from how it changes between a pixel and the next.
         .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
-vec3 even=normal;${["steel", "node", "kalwall", "canopy", "dais", "inox", "metal", "lamp", "glow", "thing", "paint", "chair"].includes(name) ? "" : `{vec3 P=-vViewPosition,sx=dFdx(P),sy=dFdy(P),r1=cross(sy,normal),r2=cross(normal,sx);float dt=dot(sx,r1),hx=dFdx(hb),hy=dFdy(hb),st=max(length(sx),length(sy))*.8;hx=clamp(hx,-st,st);hy=clamp(hy,-st,st);vec3 bent_=abs(dt)*normal-sign(dt)*(hx*r1+hy*r2);float l=length(bent_);if(l>1e-12)normal=bent_/l;}`}`)
+vec3 even=normal;${["steel", "node", "kalwall", "canopy", "dais", "inox", "metal", "lamp", "glow", "thing", "paint", "chair", "cart"].includes(name) ? "" : `{vec3 P=-vViewPosition,sx=dFdx(P),sy=dFdy(P),r1=cross(sy,normal),r2=cross(normal,sx);float dt=dot(sx,r1),hx=dFdx(hb),hy=dFdy(hb),st=max(length(sx),length(sy))*.8;hx=clamp(hx,-st,st);hy=clamp(hy,-st,st);vec3 bent_=abs(dt)*normal-sign(dt)*(hx*r1+hy*r2);float l=length(bent_);if(l>1e-12)normal=bent_/l;}`}`)
         .replace("#include <opaque_fragment>", `${name === "glow" || name === "lamp" ? "outgoingLight=mix(outgoingLight,vec3(1.,.53,.20)*1.2,smoothstep(.45,.52,-gn.z));if(high>.5)outgoingLight=vec3(1.,.72,.42)*2.6;" : name === "thing" ? "outgoingLight+=glows*(high>0.?1.:.35+dot(outgoingLight,vec3(.33)));" : ""}\n#include <opaque_fragment>`)
         .replace("#include <shadowmap_pars_fragment>", SHADE)
         .replace("#include <lights_fragment_begin>", SUNLIT)
         .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
-${name === "chair" ? "vec3 ir0=around*(.62+.38*gn.z)*mix(.45,1.,smoothstep(.0,.55,inn.z));" : "vec3 ir0=texture2D(light,at).rgb;ir0*=ir0*power;"}vec3 irr=ir0${name === "chair" ? "*max(1.,.32/sqrt(dot(ir0,vec3(.3,.59,.11))+.004))" : ""};
+${lone ? `vec3 ir0=around*(.62+.38*gn.z)${name === "chair" ? "*mix(.45,1.,smoothstep(.0,.55,inn.z))" : ""};` : "vec3 ir0=texture2D(light,at).rgb;ir0*=ir0*power;"}vec3 irr=ir0${lone ? "*max(1.,.32/sqrt(dot(ir0,vec3(.3,.59,.11))+.004))" : ""};
 // What light there is comes more from above and from the lit side than from below.
 vec3 from_=normalize(mix(even,(viewMatrix*vec4(-.3,.8,.5,0.)).xyz,.5));float bs=clamp(1.+1.25*(dot(normal,from_)-dot(even,from_)),.4,1.6);
 {vec3 lv=vViewPosition+vec3(.5,.9,.4);float l2=dot(lv,lv);float nl=l2>1e-6?dot(lv/sqrt(l2),normal):1.;irr+=lamp*.45*vec3(1.,.77,.52)*(.25+.75*max(nl,0.))/(1.+l2*.075);}

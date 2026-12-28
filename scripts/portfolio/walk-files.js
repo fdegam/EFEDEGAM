@@ -137,14 +137,24 @@ const WORK = {
     return Promise.all([0, 1, 2, 3, 4, 5].map((k) => createImageBitmap(all, k * size, 0, size, size)));
   },
   /** What grows in the gardens. */
-  async plants({ garden, courtyard }) {
+  async plants({ field, plots, avenue }) {
     const grow = await import("./walk-plants.js");
-    const near = ({ position, seed }) => {
-      const { order, parts } = bunch(position, 6000);
-      return { position: new Float32Array(position.length).map((_, k) => position[order[Math.floor(k / 3)] * 3 + (k % 3)]), seed: new Float32Array(seed.length).map((_, k) => seed[order[k]]), parts };
+    // (`one`: of every so many, those that are left when it is seen from afar)
+    const near = ({ position, seed }, one = null) => {
+      const some = one ? seed.map((_, k) => k).filter(one) : null,
+        at = some ? new Float32Array(some.length * 3).map((_, k) => position[some[Math.floor(k / 3)] * 3 + (k % 3)]) : position,
+        own = some ? some.map((k) => seed[k]) : seed,
+        { order, parts } = bunch(at, 6000);
+      return { position: new Float32Array(at.length).map((_, k) => at[order[Math.floor(k / 3)] * 3 + (k % 3)]), seed: new Float32Array(own.length).map((_, k) => own[order[k]]), parts };
     };
-    const { plants, cloud, crop } = grow.garden(garden);
-    return { garden: { plants, cloud: near(cloud), crop: near(crop) }, courtyard: near(grow.courtyard(courtyard)) };
+    return {
+      field: near(grow.field(field)),
+      avenue: near(grow.avenue(avenue)),
+      plots: plots.map((plot) => {
+        const all = grow.plot(plot);
+        return { id: plot.id, z: plot.z, ...near(all, plot.far && ((k) => k % plot.far)), haze: plot.far ? near(all, (k) => !(k % plot.far)) : null };
+      }),
+    };
   },
 };
 
