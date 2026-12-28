@@ -26,13 +26,16 @@ float ash(vec2 u,out float id){float H=.86,r=floor(u.y/H),fy=u.y-r*H,cut=.36+.16
 // The turf as data: square stems on a grid, their height in steps, some lit,
 // changing in jumps and not in the wind; and lines of light that read the ground
 // as they pass. up: how high on the stem; gives its colour, and what shines of it.
-vec3 data(vec2 p,float up,float dst,float time,out vec3 shines,out float gone){
+vec3 data(vec2 p,float up,float dst,float time,bool cut,out vec3 shines,out float gone){
  float lod=log2(max(dst,3.)/3.),step_=floor(lod),k=46./exp2(step_);vec2 g=mat2(.86,.51,-.51,.86)*p*k,id=floor(g),f=abs(fract(g)-.5+.34*(vec2(hh(vec3(id,11.)),hh(vec3(id,12.)))-.5));
- float r1=hh(vec3(id,3.)),r2=hh(vec3(id,8.)),r3=hh(vec3(floor(id/6.),5.)),clump=ns(vec3(p*1.7,6.));
+ float r1=hh(vec3(id,3.)),r2=hh(vec3(id,8.));
+ // Where there is no stem nothing else is worked out.
+ gone=step(.30+.08*r2,max(f.x,f.y))+step(.86,r2)+step(.62,r1)*step(.30,up)*step(fract(up*5.),.42);if(cut&&gone>0.)discard; // some are written with gaps
+ float clump=ns(vec3(p*1.7,6.));
  float beat=hh(vec3(id,floor(time*(1.2+3.*r1)+r2*9.)));
  float tall=(floor((.25+.75*r1)*(.55+.75*clump)*6.)+1.)/7.;
- gone=step(.30+.08*r2,max(f.x,f.y))+step(tall,up-.001)+step(.86,r2);
- gone+=step(.62,r1)*step(.30,up)*step(fract(up*5.),.42); // some are written with gaps
+ gone+=step(tall,up-.001);if(cut&&gone>0.)discard;
+ float r3=hh(vec3(floor(id/6.),5.));
  float tip=smoothstep(tall-.22,tall,up);
  vec3 green=mix(vec3(.05,.42,.10),vec3(.30,.95,.26),r1),cyan=mix(vec3(.04,.36,.62),vec3(.45,.95,1.),r2),lit=mix(green,cyan,smoothstep(.45,.75,ns(vec3(p*.35+time*.03,2.))*.75+.35*step(.72,r3)));
  // A line of light every eleven metres, like that of a scanner, and its trail.
@@ -65,8 +68,8 @@ beam:`c=wood(wp);`,
 dark:`c=wood(wp);`,
 barrel:`c*=.7+.6*ns(wp*vec3(9.,30.,30.));`,
 tile:`vec2 g=abs(gn.x)>abs(gn.y)?wp.yz:wp.xz;float s=abs(sin(g.x*13.));c*=(.55+.6*s)*(.65+.7*ns(vec3(floor(g.x*4.14),floor(g.y*4.),1.)*7.7));`,
-terrain:`float a=fb(vec3(wp.xy*.09,1.)),b=ns(vec3(wp.xy*1.7,2.)),d=ns(vec3(wp.xy*9.,4.));c=mix(vec3(.17,.155,.065),vec3(.33,.27,.14),smoothstep(.35,.62,a));c=mix(vec3(.075,.115,.018),c,smoothstep(28.,58.,length(wp.xy-vec2(-8.,42.))+14.*(a-.5)));c*=.55+.5*b+.45*d*clamp(1.5-dst/40.,0.,1.);float cerca=clamp(1.35-dst/16.,0.,1.);vec2 w1=wp.xy+.05*vec2(ns(wp*7.),ns(wp*7.+9.));float h1=ns(vec3(mat2(.8,.6,-.6,.8)*w1*vec2(16.,85.),1.)),h2=ns(vec3(mat2(.28,-.96,.96,.28)*w1*vec2(18.,95.),5.)),h3=ns(vec3(mat2(.9,-.43,.43,.9)*w1*vec2(30.,140.),8.));float hj=max(max(h1,h2),h3*.95);c*=mix(1.,.28+1.35*smoothstep(.35,.95,hj),cerca);c=mix(c,c*vec3(1.25,1.12,.8),cerca*smoothstep(.75,.95,h2));float sh=smoothstep(.52,.66,fb(vec3(wp.xy*.021+4.,1.)))*smoothstep(60.,130.,length(wp.xy-vec2(5.,40.)));c=mix(c,vec3(.045,.06,.025)*(.6+.9*ns(vec3(wp.xy*.35,3.))),sh);float gone;vec3 lights;vec3 turf_=data(wp.xy,.55,dst,time,lights,gone);float near_=smoothstep(120.,75.,length(wp.xy-vec2(5.,30.)))*smoothstep(.25,.5,1.-sh);c=mix(c,turf_*mix(1.,.6,min(gone,1.)),near_);shines=lights*near_*(1.-.85*min(gone,1.));float cut=smoothstep(.62,.38,abs(normalize(cross(dFdx(wp),dFdy(wp))).z));c=mix(c,vec3(.10,.075,.05)*(.5+.9*fb(wp*2.6))*(.75+.5*ns(wp*17.)),cut);shines*=1.-cut;`,
-grass:`c*=.7+.6*ns(vec3(wp.xy*2.3,1.));float cerca=clamp(1.35-dst/16.,0.,1.);vec2 w1=wp.xy+.05*vec2(ns(wp*7.),ns(wp*7.+9.));float h1=ns(vec3(mat2(.8,.6,-.6,.8)*w1*vec2(16.,85.),1.)),h2=ns(vec3(mat2(.28,-.96,.96,.28)*w1*vec2(18.,95.),5.)),h3=ns(vec3(mat2(.9,-.43,.43,.9)*w1*vec2(30.,140.),8.));float hj=max(max(h1,h2),h3*.95);c*=mix(1.,.28+1.35*smoothstep(.35,.95,hj),cerca);c=mix(c,c*vec3(1.25,1.12,.8),cerca*smoothstep(.75,.95,h2));float gone;vec3 lights;vec3 turf_=data(wp.xy,.55,dst,time,lights,gone);float near_=1.;c=mix(c,turf_*mix(1.,.6,min(gone,1.)),near_);shines=lights*near_*(1.-.85*min(gone,1.));float cut=smoothstep(.62,.38,abs(normalize(cross(dFdx(wp),dFdy(wp))).z));c=mix(c,vec3(.10,.075,.05)*(.5+.9*fb(wp*2.6))*(.75+.5*ns(wp*17.)),cut);shines*=1.-cut;`,road:`c*=.7+.6*fb(vec3(wp.xy*1.2,1.));`,kalwall:`c*=.96;`,white:`c=wood(wp.yzx);`,
+terrain:`float a=fb(vec3(wp.xy*.09,1.)),b=ns(vec3(wp.xy*1.7,2.)),d=ns(vec3(wp.xy*9.,4.));c=mix(vec3(.17,.155,.065),vec3(.33,.27,.14),smoothstep(.35,.62,a));c=mix(vec3(.075,.115,.018),c,smoothstep(28.,58.,length(wp.xy-vec2(-8.,42.))+14.*(a-.5)));c*=.55+.5*b+.45*d*clamp(1.5-dst/40.,0.,1.);float cerca=clamp(1.35-dst/16.,0.,1.);vec2 w1=wp.xy+.05*vec2(ns(wp*7.),ns(wp*7.+9.));float h1=ns(vec3(mat2(.8,.6,-.6,.8)*w1*vec2(16.,85.),1.)),h2=ns(vec3(mat2(.28,-.96,.96,.28)*w1*vec2(18.,95.),5.)),h3=ns(vec3(mat2(.9,-.43,.43,.9)*w1*vec2(30.,140.),8.));float hj=max(max(h1,h2),h3*.95);c*=mix(1.,.28+1.35*smoothstep(.35,.95,hj),cerca);c=mix(c,c*vec3(1.25,1.12,.8),cerca*smoothstep(.75,.95,h2));float sh=smoothstep(.52,.66,fb(vec3(wp.xy*.021+4.,1.)))*smoothstep(60.,130.,length(wp.xy-vec2(5.,40.)));c=mix(c,vec3(.045,.06,.025)*(.6+.9*ns(vec3(wp.xy*.35,3.))),sh);float gone;vec3 lights;vec3 turf_=data(wp.xy,.55,dst,time,false,lights,gone);float near_=smoothstep(120.,75.,length(wp.xy-vec2(5.,30.)))*smoothstep(.25,.5,1.-sh);c=mix(c,turf_*mix(1.,.6,min(gone,1.)),near_);shines=lights*near_*(1.-.85*min(gone,1.));float cut=smoothstep(.62,.38,abs(normalize(cross(dFdx(wp),dFdy(wp))).z));c=mix(c,vec3(.10,.075,.05)*(.5+.9*fb(wp*2.6))*(.75+.5*ns(wp*17.)),cut);shines*=1.-cut;`,
+grass:`c*=.7+.6*ns(vec3(wp.xy*2.3,1.));float cerca=clamp(1.35-dst/16.,0.,1.);vec2 w1=wp.xy+.05*vec2(ns(wp*7.),ns(wp*7.+9.));float h1=ns(vec3(mat2(.8,.6,-.6,.8)*w1*vec2(16.,85.),1.)),h2=ns(vec3(mat2(.28,-.96,.96,.28)*w1*vec2(18.,95.),5.)),h3=ns(vec3(mat2(.9,-.43,.43,.9)*w1*vec2(30.,140.),8.));float hj=max(max(h1,h2),h3*.95);c*=mix(1.,.28+1.35*smoothstep(.35,.95,hj),cerca);c=mix(c,c*vec3(1.25,1.12,.8),cerca*smoothstep(.75,.95,h2));float gone;vec3 lights;vec3 turf_=data(wp.xy,.55,dst,time,false,lights,gone);float near_=1.;c=mix(c,turf_*mix(1.,.6,min(gone,1.)),near_);shines=lights*near_*(1.-.85*min(gone,1.));float cut=smoothstep(.62,.38,abs(normalize(cross(dFdx(wp),dFdy(wp))).z));c=mix(c,vec3(.10,.075,.05)*(.5+.9*fb(wp*2.6))*(.75+.5*ns(wp*17.)),cut);shines*=1.-cut;`,road:`c*=.7+.6*fb(vec3(wp.xy*1.2,1.));`,kalwall:`c*=.96;`,white:`c=wood(wp.yzx);`,
 cloth:`c*=.9+.12*ns(wp*160.);`,canopy:`c*=.92+.1*ns(wp*150.);`};
 Object.assign(PATTERN, {
   shaft: ``,
@@ -77,7 +80,7 @@ Object.assign(PATTERN, {
   iron: `c*=.8+.4*ns(wp*18.);`,
   paint: `c*=.94+.1*ns(wp*3.);`,
   // Turf: a stack of sheets, each keeping only the stems that reach its height.
-  lawn: `float gone;c=data(wp.xy,up,dst,time,shines,gone);if(up>0.&&gone>0.&&dst<34.)discard;if(up<=0.){shines*=.25;}`,
+  lawn: `float gone;c=data(wp.xy,up,dst,time,up>0.&&dst<34.,shines,gone);if(up<=0.){shines*=.25;}`,
   // Steel, but for the lower face, which is light: told apart by where it faces.
   lamp: `c*=.93+.1*ns(vec3(wp.xy*40.,wp.z*90.));`,
   // Hanging polycarbonate: clear when faced, milky where its waves turn away.
@@ -115,6 +118,7 @@ export const COLOUR = {
 };
 
 /** How many sheets make the turf, and how tall it is, in metres. */
+// The turf is so many sheets, drawn from the top one down: what is covered is not worked out.
 export const SHEETS = matchMedia("(pointer: coarse)").matches ? 8 : 14;
 const BLADE = 0.055;
 
@@ -149,7 +153,7 @@ vec3 objectNormal=vec3(o,1.-abs(o.x)-abs(o.y));if(objectNormal.z<0.)objectNormal
             (packed ? "vIr=la.rgb*la.rgb*4.+lb.rgb*lb.rgb*4.;wp=position*size+corner;" : "vIr=vec3(.09,.0625,.04);wp=position;") +
             "gn=objectNormal;" +
             (name === "thing" ? (packed ? "ink=la.w*255.;" : "ink=0.;") : "") +
-            (blades ? `up=float(gl_InstanceID)/${SHEETS}.;transformed.z+=up*${BLADE}/size;` : ""),
+            (blades ? `up=1.-float(gl_InstanceID)/${SHEETS}.;transformed.z+=up*${BLADE}/size;` : ""),
         );
     s.fragmentShader='varying vec3 vIr,wp,gn;'+(name==='lawn'?(blades?'varying float up;':'const float up=.4;'):name==='thing'?`varying float ink;const vec3 INKS[${INKS.length}]=vec3[${INKS.length}](${INKS.map((q)=>`vec3(${q.map((v)=>v.toFixed(4))})`)});`:'')+'uniform float lamp,time;vec3 shines=vec3(0.);float hb=0.,bs=1.,shiny=1.,pale=0.;\n'+NOISE+s.fragmentShader.replace('#include <shadowmap_pars_fragment>',SHADE).replace('#include <color_fragment>',`vec3 c=diffuseColor.rgb;float dst=length(vViewPosition);hb=0.;{${PATTERN[name]||''}}diffuseColor.rgb=c;`)
     .replace('#include <opaque_fragment>',name==='film'?`{float nv=abs(dot(normalize(normal),normalize(vViewPosition)));float turn=pow(1.-nv,2.2);diffuseColor.a=.10+.50*turn;outgoingLight=mix(outgoingLight,vec3(dot(outgoingLight,vec3(.33))),.5)*vec3(1.42,1.40,1.40)*(1.+.7*turn);}\n#include <opaque_fragment>`:name==='shaft'?`{float nv=abs(dot(normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition))),normalize(vViewPosition)));outgoingLight=vec3(1.,.93,.80)*.055*nv*nv*smoothstep(1.5,9.,wp.z)*(.75+.5*ns(vec3(wp.xy*1.4,wp.z*.4)));}\n#include <opaque_fragment>`:name==='glow'||name==='lamp'?`outgoingLight=mix(outgoingLight,vec3(1.,.53,.20)*1.2,smoothstep(.45,.52,-gn.z));\n#include <opaque_fragment>`:name==='thing'?`outgoingLight+=shines*(.35+outgoingLight);\n#include <opaque_fragment>`:['lawn','grass','terrain'].includes(name)?`outgoingLight=outgoingLight*.8+shines*shines*1.5+shines*.35;\n#include <opaque_fragment>`:'#include <opaque_fragment>')

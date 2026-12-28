@@ -3,6 +3,7 @@
  * python3 tools/walk/cloud.py MODEL   the cloud of points
  * python3 tools/walk/indoors.py MODEL   what is indoors, for whoever looks from outdoors
  * node --max-old-space-size=8000 tools/walk/pack.mjs MODEL OUT   needs the npm package meshoptimizer
+ * node tools/walk/mirrors.cjs MODEL   what each room reflects, looked at from its middle in the packed walk
  * Where there is MODEL/ROOM.new.json, the room was modelled again (pieces.py, light.py) and takes the place of what it stands for.
  * MODEL is a folder outside the repository: m.json, m.bin, rooms.json, floor.json, floor.u16, barr.json, arrive.json, patio.json and vis/. */
 import fs from 'fs';import{gzipSync}from 'zlib';import {MeshoptEncoder as E,MeshoptSimplifier as Z} from 'meshoptimizer';await E.ready;await Z.ready;
@@ -69,6 +70,8 @@ if(fs.existsSync(S+'chair.one.json')){const q=JSON.parse(fs.readFileSync(S+'chai
 // Where one arrives in each room and what the list says of it, where outdoors is planted, and the garden of the cloister.
 if(fs.existsSync(S+'arrive.json')){const d=JSON.parse(fs.readFileSync(S+'arrive.json'));index.floor.list=d.L;index.floor.air='Desde arriba';index.garden=d.G;for(const r of index.rooms)if(d.A[r.id])r.arrive=d.A[r.id].map(v=>+v.toFixed(3))}
 if(fs.existsSync(S+'patio.json'))index.patio=JSON.parse(fs.readFileSync(S+'patio.json'));
+// How strongly each room reflects itself (mirrors.cjs, afterwards, looks at them again).
+if(fs.existsSync(S+'mirrors.json')){const q=JSON.parse(fs.readFileSync(S+'mirrors.json'));for(const r of index.rooms)if(q[r.id])r.mirror=q[r.id]}
 fs.writeFileSync(O+'paseo.json',JSON.stringify(index));console.log('indice',(fs.statSync(O+'paseo.json').size/1e3)|0,'kB')
 // Squeezed once more: the server sends them as they are.
 for(const f of fs.readdirSync(O))if(f.endsWith('.bin')){const d=fs.readFileSync(O+f);if(d[0]!=31||d[1]!=139)fs.writeFileSync(O+f,gzipSync(d,{level:9}))}

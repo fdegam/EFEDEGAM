@@ -538,10 +538,11 @@ export async function raise(figure) {
   place();
   figure.classList.add("is-raised");
   // The first room of the walk comes while the bottle is looked at, so that
-  // pressing it enters at once; on a phone, or with little data, on touching it.
-  const ahead = () => walk && canEnter() && import("./walk.js").then(({ prepare }) => prepare(walk)).catch(() => {});
-  if (navigator.connection?.saveData || matchMedia("(pointer: coarse)").matches) canvas.addEventListener("pointerdown", ahead, { once: true });
-  else setTimeout(() => (window.requestIdleCallback ?? setTimeout)(ahead), 2500);
+  // pressing it enters at once; if data is to be saved, only on touching it.
+  const ahead = (little) => walk && canEnter() && import("./walk.js").then(({ prepare }) => prepare(walk, little)).catch(() => {});
+  // On a phone, only what the view from the air needs, until the bottle is touched.
+  if (!navigator.connection?.saveData) setTimeout(() => (window.requestIdleCallback ?? setTimeout)(() => ahead(matchMedia("(pointer: coarse)").matches)), 2500);
+  canvas.addEventListener("pointerdown", () => ahead(false), { once: true });
   // It only opens, and is only spoken of, if the walk is there.
   const says = canvas.getAttribute("aria-label");
   function invite(on) {

@@ -21,7 +21,7 @@ Abre la raíz del servidor en el navegador. Los módulos JavaScript requieren HT
 - Escape, un clic o un arrastre terminan la secuencia inicial. Con movimiento reducido no se reproduce.
 - Pulsa cualquier cajón para abrirlo o cerrarlo. Los cajones con etiqueta acercan la cámara y muestran un panel.
 - Pulsa un cajón con nombre para acercarte: vibra para indicar que se puede abrir. Púlsalo otra vez para abrirlo y otra para cerrarlo; al cerrarse, la cámara vuelve a donde estabas. El 023 se abre a la primera, también a través de la figura de luz, y hasta que se abre se agita solo de vez en cuando; pulsa una carpeta para ir a su proyecto; «Proyectos» o Escape la devuelven al cajón.
-- En el paseo por el monasterio se anda libremente con W A S D o las flechas (Mayúsculas, más deprisa), se mira arrastrando y se va a un punto pulsando el suelo; en el móvil, con el mando del pulgar. El nombre del espacio, arriba, abre la lista de todos para ir a cualquiera sin andar; al pisar una escalera de caracol se llega a la planta donde desemboca, y la recta de la fachada sube al mirador. La lista empieza por la vista desde arriba, la de la llegada; desde allí se baja a cualquier espacio. Solo se sale con Escape o con la flecha del navegador.
+- En el paseo por el monasterio se anda libremente con W A S D o las flechas (Mayúsculas, más deprisa), se mira arrastrando y se va a un punto pulsando el suelo; en el móvil, con el mando del pulgar. El nombre del espacio, arriba, abre la lista de todos para ir a cualquiera sin andar; al pisar una escalera de caracol se llega a la planta donde desemboca, y la recta de la fachada sube al mirador. La lista empieza por la vista desde arriba, la de la llegada; desde allí se baja a cualquier espacio. Se sale con «Salir», al final de la lista, con Escape o con la flecha del navegador. Añadiendo `?debug` a la dirección sale un medidor de fluidez.
 - No hay botones ni tarjetas de ayuda a la vista. Con el teclado (Tab) aparecen los de «Vista inicial», «Ir a proyectos», «Volver a explorar» y los del cajón. Escape permite volver a explorar.
 
 Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista sobre la imagen estática de la sala. La lista, `portfolio/` y las páginas de los proyectos también funcionan sin JavaScript.
@@ -43,6 +43,7 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 | `scripts/portfolio/walk-materials.js` | Piedra, madera, hierba y lo demás del paseo, sin imágenes   |
 | `scripts/portfolio/walk-finish.js` | Materiales de las salas rehechas pieza a pieza: veta, sillares, acero, reflejos y las telas y chapas que se transparentan |
 | `scripts/portfolio/walk-plants.js` | Jardín del apiario y arbustos de puntos del cultivo, hechos al llegar |
+| `scripts/portfolio/walk-files.js` | Descarga y abre los archivos del paseo en segundo plano, para que la imagen no se pare |
 | `scripts/space/archive.js`          | Archivo compartido por la sala y el portfolio: luz y cajones |
 | `scripts/space/folders.js`          | Carpetas del cajón 023 y su animación                       |
 | `styles/space.css`                  | Presentación y adaptación a pantallas                       |
@@ -83,6 +84,7 @@ Si el dispositivo no puede mostrar WebGL, los proyectos aparecen en una lista so
 | `tools/walk/lights.py`             | Sitúa las luces eléctricas de los renders: apliques, luces de suelo, postes del mirador, apiario y coronas de barricas |
 | `tools/walk/carts.py`              | Recupera del modelo original los carritos colgados de la sala de barricas, que al aligerar habían quedado deformes |
 | `tools/walk/monsalud.py`           | Talla lo que la piedra antigua tiene en Monsalud: bóvedas y capiteles de la sala capitular, bóvedas del claustro, portada y fachada de la iglesia. Nunca toca la intervención |
+| `tools/walk/mirrors.cjs`           | Mira cada sala una vez y guarda lo que reflejan sus materiales, para no calcularlo al pasear |
 | `tests/`                            | Comprobaciones de la entrada, acceso sin 3D e interacciones |
 
 `espacio.html` solo redirige a la raíz para mantener los enlaces anteriores. La portada, la sala CSS, los antiguos menús y sus recursos se han retirado; permanecen en el historial de Git.

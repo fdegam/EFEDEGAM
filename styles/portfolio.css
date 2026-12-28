@@ -295,6 +295,18 @@ article .stage {
   height: 100%;
   object-fit: contain;
 }
+/* Where the bottle can take shape, it does so once: its picture is only for when it cannot. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .stage:not(.is-raised, .is-flat) .stage-box img {
+    visibility: hidden;
+    animation: still 0s 12s forwards;
+  }
+}
+@keyframes still {
+  to {
+    visibility: visible;
+  }
+}
 .bottle {
   position: absolute;
   inset: 0;
@@ -440,7 +452,6 @@ article .stage {
 }
 .walk.is-in canvas {
   opacity: 1;
-  transition: opacity 1.4s 0.5s;
 }
 .walk.is-in .walk-hint {
   opacity: 1;
@@ -581,6 +592,11 @@ article .stage {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
+}
+.walk-exit {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgb(243 223 189 / 28%);
 }
 .walk-rooms[hidden] {
   display: none;
@@ -764,4 +780,18 @@ figcaption {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Only with ?debug. */
+.walk-meter {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  padding: 6px 8px;
+  font: 11px/1.5 monospace;
+  white-space: pre-wrap;
+  color: #fff;
+  background: rgb(0 0 0 / 0.7);
+  pointer-events: none;
 }

@@ -1,5 +1,5 @@
 import * as THREE from "../../vendor/three/build/three.module.min.js";
-import { MeshoptDecoder } from "../../vendor/three/addons/libs/meshopt_decoder.module.js";
+import { ask } from "./walk-files.js";
 import { material, SHEETS, skin, grove } from "./walk-materials.js";
 import { dress, indoors, nothing, SHEER } from "./walk-finish.js";
 
@@ -18,33 +18,26 @@ const EYE = 1.62;
 /** How fast one walks, in metres a second, and how long the descent takes, in seconds. */
 const PACE = 2.5,
   DESCENT = 6;
+/** How long the whole monastery is seen from the air, once it is all there, in seconds. */
+const LOOKED = 2;
 /** Rooms that can be in sight at once (the one here, those coming undone) and the boxes that make one. */
 const SLOTS = 3,
   BOXES = 5;
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const around = (a) => ((((a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
 
-// The files of the walk come squeezed (gzip): the first two bytes say so.
-async function open(r) {
-  if (!r.ok) throw new Error(r.url);
-  const bytes = await r.arrayBuffer(),
-    [a, b] = new Uint8Array(bytes, 0, 2);
-  return a === 31 && b === 139 ? new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer() : bytes;
-}
-
 let index = null; // asked for only once
-export function prepare(base) {
-  index ??= Promise.all([
-    fetch(`${base}paseo.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error("paseo")))),
-    MeshoptDecoder.ready,
-  ]).then(([json]) => {
-    json.files = [];
-    json.base = base;
-    json.file = (name) => (json.files[name] ??= fetch(base + name).then(open));
-    for (const name of ["sur.bin", "suelo.bin", "sombra.bin", "nube1.bin"]) json.file(name).catch(() => delete json.files[name]);
-    return json;
-  });
+/**
+ * Brings what the walk begins with before it is wanted. `little`: only what the view
+ * from the air is made of, for whoever has not even touched the bottle yet.
+ */
+export function prepare(base, little = false) {
+  base = new URL(base, document.baseURI).href;
+  index ??= fetch(`${base}paseo.json`)
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error("paseo"))))
+    .then((json) => Object.assign(json, { base }));
   index.catch(() => (index = null));
+  for (const name of ["nube1.bin", "suelo.bin", ...(little ? [] : ["sur.bin", "sombra.bin"])]) ask("bring", { url: base + name }).catch(() => {});
   return index;
 }
 
@@ -226,14 +219,23 @@ const READING = /* glsl */ `
   ${READ}
   float h3(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973) + .013); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
   vec3 tone(vec3 x) { x *= exposure; x = (x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14); return pow(clamp(x, 0., 1.), vec3(1. / 2.2)); }
-  vec3 seen(vec2 u) { u.y = 1. - abs(1. - abs(u.y)); u.x = clamp(u.x, .001, .999); return tone(clamp(texture2D(colours, u).rgb, 0., 8.)); }
-  vec3 world(vec2 u, out float z) { z = texture2D(depths, u).r; vec4 q = unproject * vec4(vec3(u, z) * 2. - 1., 1.); return q.xyz / q.w; }
+  vec3 seen(vec2 u) { u.y = 1. - abs(1. - abs(u.y)); u.x = clamp(u.x, .001, .999); return tone(clamp(textureLod(colours, u, 0.).rgb, 0., 8.)); }
+  vec3 world(vec2 u, out float z) { z = textureLod(depths, u, 0.).r; vec4 q = unproject * vec4(vec3(u, z) * 2. - 1., 1.); return q.xyz / q.w; }
   const vec3 LUM = vec3(.3, .59, .11);
+  void whole(vec2 u, vec2 px) { gl_FragColor = vec4((seen(u) * (1. - .82 * dot(u - .5, u - .5)) + (h2(px + fract(time)) - .5) * .02) * dark, 1.); }
   void main() {
     vec2 px = gl_FragCoord.xy, u = px / grid;
     float unit = grid.y / 720.;
     float z; vec3 p = world(u, z);
     bool sky = z > .99999;
+    float inside = texture2D(colours, u).a;
+    // Within a room that is all there, everything is whole: nothing to work out.
+    if (!sky && front[0] > 9e3 && inside >= .3) {
+      for (int b = 0; b < ${BOXES}; b++) {
+        vec3 q = max(lo[b] - p, p - hi[b]);
+        if (max(q.x, max(q.y, q.z)) <= 0.) { whole(u, px); return; }
+      }
+    }
     // Which way the surface faces, taken from the neighbour that lies on it.
     vec2 one = 1. / grid; float w;
     vec3 a = world(u + vec2(one.x, 0.), w) - p, b = p - world(u - vec2(one.x, 0.), w), e = world(u + vec2(0., one.y), w) - p, f = p - world(u - vec2(0., one.y), w);
@@ -256,11 +258,18 @@ const READING = /* glsl */ `
     vec3 plane = cross(side_, fall), foot = p - fall * dot(p, fall);
     d = sky ? mix(1., unread(p, p.xz), day) : unread(p, foot.xz);
     // What is indoors, seen from outdoors, is never more than read.
-    if (!sky) d = max(d, .74 * step(texture2D(colours, u).a, .3));
+    if (!sky) d = max(d, .74 * step(inside, .3));
     if (d < .002) {
-      // Whole: nothing else to work out.
-      vec3 c = seen(u) * (1. - .82 * dot(u - .5, u - .5)) + (h2(px + fract(time)) - .5) * .02;
-      gl_FragColor = vec4(c * dark, 1.);
+      whole(u, px);
+      return;
+    }
+    // Behind it all, the cloud, in a dark that is blue and not empty.
+    vec3 deep = vec3(.006, .015, .034) + vec3(.004, .020, .046) * (1. - abs(u.y - .45))*.5;
+    vec3 cloudy = deep + texture2D(cloud, u).rgb;
+    cloudy = 1. - exp(-(cloudy - deep * .8 * flight) * 1.35);
+    if (d > .9999) {
+      // And where nothing has been read there is only that.
+      gl_FragColor = vec4((cloudy * (1. - .82 * dot(u - .5, u - .5)) + (h2(px + fract(time)) - .5) * .02) * dark, 1.);
       return;
     }
     float width = exp2(2. * floor(log2(max(deep_, .7) * .0105) * .5)), m = dot(p, side_), run_ = dot(p, fall) / width;
@@ -277,7 +286,7 @@ const READING = /* glsl */ `
         if (c.w < .1 || v.x < .001 || v.x > .999 || v.y < .001 || v.y > .999) break;
         float vz; vec3 there = world(v, vz);
         if (abs(dot(there - p, plane)) > .30) continue;
-        float l = dot(texture2D(colours, v).rgb * exposure, LUM);
+        float l = dot(textureLod(colours, v, 0.).rgb * exposure, LUM);
         l = l / (l + .35) * (1. - s * .62) + .05 * h2(vec2(col, floor(s * 40.))) * d;
         if (l > best) { best = l; by = v; }
       }
@@ -308,11 +317,6 @@ const READING = /* glsl */ `
     thread = 1. - exp(-thread * 1.3);
     float passing = smoothstep(.16, .46, d) * (1. - smoothstep(.70, .99, d));
     thread *= sky ? 0. : passing;
-
-    // Behind it all, the cloud, in a dark that is blue and not empty.
-    vec3 deep = vec3(.006, .015, .034) + vec3(.004, .020, .046) * (1. - abs(u.y - .45))*.5;
-    vec3 cloudy = deep + texture2D(cloud, u).rgb;
-    cloudy = 1. - exp(-(cloudy - deep * .8 * flight) * 1.35);
 
     // 2. In grains: points of light that lie on the surface itself.
     float cell = exp2(floor(log2(max(deep_, .8) * .009)));
@@ -363,6 +367,8 @@ export async function enter(base) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
+  // Asking whether each material is right makes the machine wait for it.
+  renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has("debug");
 
   const scene = new THREE.Scene(),
     root = new THREE.Group();
@@ -397,13 +403,6 @@ export async function enter(base) {
   /* The rooms. */
   const lamp = { value: 0 },
     time = { value: 0 };
-  const unpack = (bytes, mesh, key, count, stride) => {
-    const [from, size] = mesh[key],
-      out = new Uint8Array(count * stride);
-    if (key === "i") MeshoptDecoder.decodeIndexBuffer(out, count, stride, new Uint8Array(bytes, from, size));
-    else MeshoptDecoder.decodeVertexBuffer(out, count, stride, new Uint8Array(bytes, from, size));
-    return out.buffer;
-  };
   const place = (geometry, look, mesh) => {
     const turf = mesh.m === "lawn",
       o = turf ? new THREE.InstancedMesh(geometry, look, SHEETS + 1) : new THREE.Mesh(geometry, look);
@@ -413,30 +412,41 @@ export async function enter(base) {
     o.frustumCulled = false;
     return o;
   };
-  const shape = (bytes, mesh) => {
-    const g = new THREE.BufferGeometry();
-    const p = new THREE.InterleavedBuffer(new Uint16Array(unpack(bytes, mesh, "p", mesh.n, 8)), 4);
-    g.setAttribute("position", new THREE.InterleavedBufferAttribute(p, 3, 0, true));
-    if (mesh.l) {
-      g.setAttribute("bent", new THREE.InterleavedBufferAttribute(p, 1, 3, true));
-      if (mesh.made) {
-        // Its place in the light's image, where it is in its own piece, how tall that stone is, and where it faces.
-        const b = unpack(bytes, mesh, "l", mesh.n, 16),
-          u = new THREE.InterleavedBuffer(new Uint16Array(b), 8),
-          i = new THREE.InterleavedBuffer(new Int16Array(b), 8);
-        g.setAttribute("map", new THREE.InterleavedBufferAttribute(u, 2, 0, true));
-        g.setAttribute("inner", new THREE.InterleavedBufferAttribute(i, 3, 2, true));
-        g.setAttribute("tall", new THREE.InterleavedBufferAttribute(u, 1, 5, true));
-        g.setAttribute("turn", new THREE.InterleavedBufferAttribute(i, 2, 6, true));
-        g.setIndex(new THREE.BufferAttribute(new Uint32Array(unpack(bytes, mesh, "i", mesh.t, 4)), 1));
-        return g;
+  const file = (what, name, job) => ask(what, { url: json.base + name, ...job });
+  /** The bunches of a shape: each a shape too, with the same numbers. `reach`: how far beyond itself it can be. */
+  const bunches = (g, parts, reach = [0, 0]) =>
+    parts.map(({ from, count, ball, lo, hi }) => {
+      const one = new THREE.BufferGeometry();
+      Object.assign(one, { attributes: g.attributes, index: g.index });
+      one.setDrawRange(from, count);
+      if (!ball) {
+        const a = new THREE.Vector3(lo[0] - reach[0], lo[1] - reach[0], lo[2] - reach[0]),
+          b = new THREE.Vector3(hi[0] + reach[0], hi[1] + reach[0], hi[2] + reach[1]);
+        ball = [...a.clone().add(b).multiplyScalar(0.5), a.distanceTo(b) / 2];
       }
-      const l = new THREE.InterleavedBuffer(new Uint8Array(unpack(bytes, mesh, "l", mesh.n, 8)), 8);
+      one.boundingSphere = new THREE.Sphere(new THREE.Vector3(...ball), ball[3]);
+      return one;
+    });
+  const shape = ({ p: places, l: extra, i: corners, parts }, mesh) => {
+    const g = new THREE.BufferGeometry();
+    const p = new THREE.InterleavedBuffer(new Uint16Array(places), 4);
+    g.setAttribute("position", new THREE.InterleavedBufferAttribute(p, 3, 0, true));
+    if (mesh.l) g.setAttribute("bent", new THREE.InterleavedBufferAttribute(p, 1, 3, true));
+    if (mesh.made) {
+      // Its place in the light's image, where it is in its own piece, how tall that stone is, and where it faces.
+      const u = new THREE.InterleavedBuffer(new Uint16Array(extra), 8),
+        i = new THREE.InterleavedBuffer(new Int16Array(extra), 8);
+      g.setAttribute("map", new THREE.InterleavedBufferAttribute(u, 2, 0, true));
+      g.setAttribute("inner", new THREE.InterleavedBufferAttribute(i, 3, 2, true));
+      g.setAttribute("tall", new THREE.InterleavedBufferAttribute(u, 1, 5, true));
+      g.setAttribute("turn", new THREE.InterleavedBufferAttribute(i, 2, 6, true));
+    } else if (mesh.l) {
+      const l = new THREE.InterleavedBuffer(new Uint8Array(extra), 8);
       g.setAttribute("la", new THREE.InterleavedBufferAttribute(l, 4, 0, true));
       g.setAttribute("lb", new THREE.InterleavedBufferAttribute(l, 4, 4, true));
     }
-    g.setIndex(new THREE.BufferAttribute(new Uint32Array(unpack(bytes, mesh, "i", mesh.t, 4)), 1));
-    return g;
+    g.setIndex(new THREE.BufferAttribute(mesh.n < 65536 ? new Uint16Array(corners) : new Uint32Array(corners), 1));
+    return bunches(g, parts);
   };
   const cask = caskShape(phone ? 16 : 24);
   const looks = {};
@@ -460,135 +470,254 @@ export async function enter(base) {
     group: null,
     asked: false,
   }));
+  /* Getting ready. Whoever walks never waits for the next room: it is opened aside,
+     its materials are made ready while something else is looked at, and it goes to
+     the graphics card a little in each frame. Only then is it there. */
+  const chores = [];
+  const chore = (act) => new Promise((done, fail) => chores.push(() => {
+    try {
+      done(act());
+    } catch (error) {
+      fail(error);
+    }
+  }));
+  /** Has the materials of something made ready, without stopping for them. */
+  const ready = (thing, where = scene, on = target) => {
+    renderer.setRenderTarget(on);
+    const done = renderer.compileAsync(thing, camera, where);
+    renderer.setRenderTarget(null);
+    return done;
+  };
+  /** Draws only these things of the model, in a corner of the picture that is about to be drawn over: that takes them to the card. */
+  function rehearse(things) {
+    const stage = things[0].parent,
+      shown = scene.children.map((o) => o.visible),
+      among = root.children.map((o) => o.visible),
+      own = stage === root ? [] : stage.children.map((o) => o.visible);
+    for (const o of scene.children) if (!o.isLight && o !== root) o.visible = false;
+    for (const o of root.children) o.visible = o === stage;
+    for (const o of stage.children) if (stage !== root) o.visible = false;
+    for (const o of things) o.visible = true;
+    target.viewport.set(0, 0, 4, 4);
+    target.scissor.set(0, 0, 4, 4);
+    target.scissorTest = true;
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    target.viewport.set(0, 0, target.width, target.height);
+    target.scissor.set(0, 0, target.width, target.height);
+    target.scissorTest = false;
+    if (stage !== root) stage.children.forEach((o, k) => (o.visible = own[k]));
+    root.children.forEach((o, k) => (o.visible = among[k]));
+    scene.children.forEach((o, k) => (o.visible = shown[k]));
+  }
+  /** All of that for a group, a bit at a time; `hurried`, while someone waits for it. */
+  async function settle(things, before = [], hurried = () => false) {
+    const acts = [...before];
+    let some = [],
+      size = 0;
+    for (const o of things) {
+      some.push(o);
+      size += o.geometry.drawRange.count === Infinity ? o.geometry.attributes.position.count : o.geometry.drawRange.count / 2;
+      if (size > 40000) acts.push(rehearse.bind(null, some)), (some = []), (size = 0);
+    }
+    if (some.length) acts.push(rehearse.bind(null, some));
+    while (acts.length && !closed) await chore(() => acts.splice(0, hurried() ? 3 : 1).forEach((act) => act()));
+    for (const o of things) if (o.geometry.boundingSphere && !o.geometry.isInstancedBufferGeometry && !o.isInstancedMesh) o.frustumCulled = true;
+  }
+
   // On every screen of the laboratory and the offices, the front page of EFEDEGAM.
   const cover = { value: null };
+  const image = (name) => file("picture", name).then((picture) => {
+    const t = new THREE.Texture(picture);
+    t.flipY = false;
+    t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.anisotropy = phone ? 1 : 4;
+    t.needsUpdate = true;
+    return t;
+  });
   const screens = () => {
     if (cover.asked) return;
     cover.asked = true;
-    new THREE.TextureLoader().load(`${json.base}pantalla.webp`, (t) => {
-      t.generateMipmaps = true;
-      t.minFilter = THREE.LinearMipmapLinearFilter;
-      t.anisotropy = 4;
-      cover.value = t;
-    });
+    image("pantalla.webp").then((t) => chore(() => (t.anisotropy = 4, renderer.initTexture((cover.value = t))))).catch(() => {});
   };
-  // The light of a room that was modelled again, and the room itself as it is reflected.
-  const lightOf = (room) =>
-    new THREE.TextureLoader().loadAsync(`${json.base}${room.id}.webp`).then((light) => {
-      light.flipY = true;
-      light.generateMipmaps = true;
-      light.minFilter = THREE.LinearMipmapLinearFilter;
-      light.anisotropy = phone ? 1 : 4;
-      const [x0, y0, z0, x1, y1, z1] = room.hall;
-      return {
-        light: { value: light },
-        power: { value: room.light },
-        mirror: { value: nothing },
-        shine: { value: 0 },
-        probe: { value: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, z0 + Math.min(3.9, (z1 - z0) * 0.55)) },
-        lo: { value: new THREE.Vector3(x0, y0, z0) },
-        hi: { value: new THREE.Vector3(x1, y1, z1) },
-      };
-    });
-  // It is looked at once, from its middle, when it is first shown: that is what its steel and its varnish give back.
-  function look(room) {
-    const { lit, group } = room,
-      cube = new THREE.WebGLCubeRenderTarget(phone ? 64 : 128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }),
-      eye = new THREE.CubeCamera(0.1, 4000, cube),
-      shown = scene.children.map((o) => o.visible),
-      among = root.children.map((o) => o.visible),
-      was = [group.visible, lamp.value, daylight.value];
-    for (const o of scene.children) if (!o.isLight && o !== root && o !== sky) o.visible = false;
-    for (const o of root.children) o.visible = o === group || o.castShadow;
-    lamp.value = 0;
-    daylight.value = 1;
-    root.visible = sky.visible = group.visible = true;
-    const [x, y, z] = lit.probe.value;
-    eye.position.set(x, z, -y);
-    sky.position.copy(eye.position);
-    eye.updateMatrixWorld();
-    eye.update(renderer, scene);
-    scene.children.forEach((o, k) => (o.visible = shown[k]));
-    root.children.forEach((o, k) => (o.visible = among[k]));
-    [group.visible, lamp.value, daylight.value] = was;
-    lit.mirror.value = cube.texture;
-    lit.shine.value = 1;
-    room.lit = null;
-    room.cube = cube;
+  // The light of a room that was modelled again, and the room itself as it is reflected:
+  // seen once from its middle, long before (tools/walk/mirrors.cjs), and thrown on the box it is.
+  async function lightOf(room) {
+    const [light, sides] = await Promise.all([image(`${room.id}.webp`), room.mirror ? file("sides", `${room.id}.espejo.webp`).catch(() => null) : null]),
+      [x0, y0, z0, x1, y1, z1] = room.hall;
+    let mirror = nothing;
+    if (sides) {
+      mirror = new THREE.CubeTexture(sides);
+      mirror.flipY = false;
+      mirror.colorSpace = THREE.SRGBColorSpace;
+      mirror.generateMipmaps = true;
+      mirror.minFilter = THREE.LinearMipmapLinearFilter;
+      mirror.needsUpdate = true;
+    }
+    return {
+      light: { value: light },
+      power: { value: room.light },
+      mirror: { value: mirror },
+      shine: { value: sides ? room.mirror : 0 },
+      probe: { value: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, z0 + Math.min(3.9, (z1 - z0) * 0.55)) },
+      lo: { value: new THREE.Vector3(x0, y0, z0) },
+      hi: { value: new THREE.Vector3(x1, y1, z1) },
+    };
   }
+  const packing = (mesh) => ({ corner: new THREE.Vector3(...mesh.lo), size: mesh.sc * 65535 });
+  const clothe = (mesh, lit) => (mesh.made ? dress(mesh.m, { sun: json.sun, lamp, time, packed: packing(mesh), room: lit, phone, cover }) : material(mesh.m, { sun: json.sun, lamp, time, packed: packing(mesh) }));
   // The office chair is one, repeated; each with the light there is where it stands.
   let stool = null;
-  function sit(room, group, lit) {
-    stool ??= json.file("silla.bin").then((bytes) => shape(bytes, json.chair));
-    stool.then((g) => {
-      if (closed) return;
-      const own = g.clone(),
-        { lo, sc } = json.chair,
-        size = sc * 65535,
-        many = room.chairs.length;
-      own.setAttribute("tone", new THREE.InstancedBufferAttribute(new Float32Array(room.chairs.flatMap((c) => c.slice(4))), 3));
-      const chairs = new THREE.InstancedMesh(own, dress("chair", { sun: json.sun, lamp, time, packed: { corner: new THREE.Vector3(...lo), size }, room: lit, phone, cover }), many),
-        inside = new THREE.Matrix4().compose(new THREE.Vector3(...lo), new THREE.Quaternion(), new THREE.Vector3(size, size, size));
-      room.chairs.forEach(([x, y, z, a], k) => chairs.setMatrixAt(k, new THREE.Matrix4().makeRotationZ(a).setPosition(x, y, z).multiply(inside)));
-      chairs.receiveShadow = true;
-      chairs.frustumCulled = false;
-      group.add(chairs);
-    });
+  const chair = () => (stool ??= file("meshes", "silla.bin", { meshes: [json.chair] }).then(([one]) => {
+    // (all of it: it is small, and there are many)
+    const [g] = shape({ ...one, parts: [{ from: 0, count: json.chair.t, ball: [0, 0, 0, 1] }] }, json.chair);
+    return g;
+  }));
+  function sit(room, own, lit) {
+    own = own.clone();
+    const { lo } = json.chair,
+      { size } = packing(json.chair);
+    own.setAttribute("tone", new THREE.InstancedBufferAttribute(new Float32Array(room.chairs.flatMap((c) => c.slice(4))), 3));
+    const chairs = new THREE.InstancedMesh(own, dress("chair", { sun: json.sun, lamp, time, packed: packing(json.chair), room: lit, phone, cover }), room.chairs.length),
+      inside = new THREE.Matrix4().compose(new THREE.Vector3(...lo), new THREE.Quaternion(), new THREE.Vector3(size, size, size));
+    room.chairs.forEach(([x, y, z, a], k) => chairs.setMatrixAt(k, new THREE.Matrix4().makeRotationZ(a).setPosition(x, y, z).multiply(inside)));
+    chairs.receiveShadow = true;
+    chairs.frustumCulled = false;
+    return chairs;
   }
+  async function build(room) {
+    const [files, lit, seat] = await Promise.all([file("meshes", `${room.id}.bin`, { meshes: room.meshes }), room.light ? lightOf(room) : null, room.chairs && chair()]);
+    if (closed) return;
+    const group = new THREE.Group();
+    if (room.meshes.some((mesh) => mesh.made && mesh.m === "thing")) screens();
+    room.meshes.forEach((mesh, k) => {
+      const look = clothe(mesh, lit);
+      for (const part of shape(files[k], mesh)) {
+        const o = place(part, look, mesh);
+        o.receiveShadow = true;
+        if (look.transparent) o.renderOrder = 3;
+        group.add(o);
+        if (thin.has(mesh.m)) continue;
+        const depth = place(part, first, mesh);
+        depth.renderOrder = -1;
+        if (mesh.made && SHEER.has(mesh.m)) {
+          depth.material = veiled;
+          depth.renderOrder = 1;
+          o.renderOrder = 2;
+        }
+        group.add(depth);
+      }
+    });
+    if (seat) group.add(sit(room, seat, lit));
+    if (room.barrels.length) {
+      const casks = new THREE.InstancedMesh(cask, lookOf("cask"), room.barrels.length),
+        m = new THREE.Matrix4(),
+        q = new THREE.Quaternion();
+      room.barrels.forEach(([x, y, z, axis, turn = 0], k) => {
+        q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(axis === 0 ? Math.cos(turn) : 0, axis === 0 ? Math.sin(turn) : +(axis === 1), +(axis === 2)));
+        casks.setMatrixAt(k, m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)));
+      });
+      casks.receiveShadow = true;
+      casks.frustumCulled = false;
+      group.add(casks);
+    }
+    group.visible = false;
+    root.add(group);
+    await ready(group);
+    const images = lit ? [lit.light.value, lit.mirror.value].filter((t) => t !== nothing) : [];
+    await settle([...group.children], images.map((t) => () => renderer.initTexture(t)), () => rooms[me.room] === room || flight?.room === i_(room) || me.fly < 1);
+    if (closed) return;
+    room.lit = lit;
+    room.images = images;
+    room.group = group;
+    outdoors();
+  }
+  const i_ = (room) => rooms.indexOf(room);
+  let building = 0;
+  const wanted = new Set(); // the rooms next door
+  /** A room, at once. */
   function load(i) {
     const room = rooms[i];
     if (room.asked) return;
     room.asked = true;
-    Promise.all([json.file(`${room.id}.bin`), room.light ? lightOf(room) : null]).then(([bytes, lit]) => {
-      if (closed) return;
-      const group = new THREE.Group();
-      if (room.meshes.some((mesh) => mesh.made && mesh.m === "thing")) screens();
-      for (const mesh of room.meshes) {
-        const packed = { corner: new THREE.Vector3(...mesh.lo), size: mesh.sc * 65535 };
-        const o = place(shape(bytes, mesh), mesh.made ? dress(mesh.m, { sun: json.sun, lamp, time, packed, room: lit, phone, cover }) : material(mesh.m, { sun: json.sun, lamp, time, packed }), mesh);
-        o.receiveShadow = true;
-        if (o.material.transparent) o.renderOrder = 3;
-        group.add(o);
-        if (!thin.has(mesh.m)) {
-          const depth = place(o.geometry, first, mesh);
-          depth.renderOrder = -1;
-          if (mesh.made && SHEER.has(mesh.m)) {
-            depth.material = veiled;
-            depth.renderOrder = 1;
-            o.renderOrder = 2;
-          }
-          group.add(depth);
+    wanted.delete(i);
+    building++;
+    build(room)
+      .then(() => closed || gauged || room.id !== "sur" || gauge())
+      .catch(() => {
+        // It is asked for again a little later, a few times.
+        room.tries = (room.tries ?? 0) + 1;
+        if (!closed && room.tries < 6) setTimeout(() => closed || ((room.asked = false), wanted.add(i), onwards()), 3000);
+      })
+      .finally(() => (building--, closed || onwards()));
+  }
+  /** Then those next door, one after another: first the one that is nearest and ahead. */
+  function onwards() {
+    if (building) return;
+    let best = -1,
+      least = Infinity;
+    for (const i of wanted) {
+      const room = rooms[i];
+      if (room.asked) wanted.delete(i);
+      else {
+        let far = Infinity;
+        for (const [x0, y0, , x1, y1] of room.solid) {
+          const dx = clamp(me.x, x0, x1) - me.x,
+            dy = clamp(me.y, y0, y1) - me.y,
+            off = Math.hypot(dx, dy) || 1;
+          far = Math.min(far, off * (1.6 - (dx * Math.sin(me.yaw) + dy * Math.cos(me.yaw)) / off));
         }
+        if (far < least) (least = far), (best = i);
       }
-      if (room.chairs) sit(room, group, lit);
-      if (room.barrels.length) {
-        const casks = new THREE.InstancedMesh(cask, lookOf("cask"), room.barrels.length),
-          m = new THREE.Matrix4(),
-          q = new THREE.Quaternion();
-        room.barrels.forEach(([x, y, z, axis, turn = 0], k) => {
-          q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(axis === 0 ? Math.cos(turn) : 0, axis === 0 ? Math.sin(turn) : +(axis === 1), +(axis === 2)));
-          casks.setMatrixAt(k, m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)));
-        });
-        casks.receiveShadow = true;
-        casks.frustumCulled = false;
-        group.add(casks);
-      }
-      group.visible = false;
-      root.add(group);
-      // Its materials are made ready first, so that it does not stop when it appears.
-      renderer.setRenderTarget(target);
-      const ready = renderer.compileAsync(group, camera, scene);
-      renderer.setRenderTarget(null);
-      delete json.files[`${room.id}.bin`]; // it is on the graphics card now
-      return ready.then(() => {
-        room.group = group;
-        room.lit = room.hall && room.hall[3] - room.hall[0] < 119 ? lit : null; // outdoors there is only the sky to reflect
-        room.glow = lit?.light.value;
-        outdoors();
+    }
+    if (best >= 0) return load(best);
+    learn();
+    if (phone) forget();
+  }
+  /** The materials of the rooms to come, while there is nothing better to do: they are what takes longest. */
+  let lessons = null;
+  const known = new Set(),
+    masters = [];
+  async function learn() {
+    if (lessons) return;
+    lessons = [];
+    const stub = () => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+      return g;
+    };
+    const blank = { light: { value: null }, power: { value: 1 }, mirror: { value: nothing }, shine: { value: 0 }, probe: { value: new THREE.Vector3() }, lo: { value: new THREE.Vector3() }, hi: { value: new THREE.Vector3() } };
+    for (const room of rooms) for (const mesh of room.meshes) {
+      const key = mesh.m + !!mesh.made;
+      if (known.has(key)) continue;
+      known.add(key);
+      if (closed) return;
+      await chore(() => {
+        const o = place(stub(), clothe(mesh, blank), mesh);
+        o.receiveShadow = true;
+        masters.push(o);
+        return ready(o);
+      }).catch(() => {});
+    }
+  }
+  /** A phone does not keep every room it has been in: those that are far come again when they are wanted. */
+  function forget() {
+    const near = new Set([me.room, ...(rooms[me.room]?.next ?? [])]);
+    let kept = rooms.filter((room) => room.group).length;
+    rooms.forEach((room, i) => {
+      if (kept <= 7 || !room.group || room.front || near.has(i) || flight?.room === i || landing?.room === i) return;
+      kept--;
+      root.remove(room.group);
+      room.group.traverse((o) => {
+        if (!o.isMesh) return;
+        if (o.geometry !== cask) o.geometry.dispose();
+        if (![first, veiled, lookOf("cask")].includes(o.material)) o.material.dispose();
+        if (o.isInstancedMesh) o.dispose();
       });
-    }).catch(() => {
-      delete json.files[`${room.id}.bin`];
-      if (!closed) setTimeout(() => (room.asked = false), 3000);
+      for (const t of room.images) t.dispose();
+      Object.assign(room, { group: null, lit: null, images: [], asked: false });
     });
   }
 
@@ -607,64 +736,64 @@ export async function enter(base) {
   function outdoors() {
     if (outdoors.asked) return;
     outdoors.asked = true;
-    json.file("dentro.bin").then((bytes) => {
+    const later = (o, thing) => {
+      o.visible = false;
+      root.add(o);
+      return ready(o).then(() => settle(o.isGroup ? [...o.children] : [o])).then(() => closed || thing(o));
+    };
+    const cloud = (position, seed, parts, look, reach) => {
+      const g = new THREE.BufferGeometry(),
+        group = new THREE.Group();
+      g.setAttribute("position", position.isInterleavedBufferAttribute ? position : new THREE.BufferAttribute(position, 3));
+      g.setAttribute("seed", seed.isInterleavedBufferAttribute ? seed : new THREE.BufferAttribute(seed, 1));
+      for (const part of bunches(g, parts, reach)) {
+        const o = new THREE.Points(part, look);
+        o.frustumCulled = false;
+        group.add(o);
+      }
+      return group;
+    };
+    file("meshes", "dentro.bin", { meshes: json.inside.meshes }).then((files) => {
       if (closed) return;
       const group = new THREE.Group(),
         look = skin(home);
-      for (const mesh of json.inside.meshes) group.add(place(shape(bytes, mesh), look, mesh));
-      group.visible = false;
-      root.add(group);
-      within = group;
+      json.inside.meshes.forEach((mesh, k) => shape(files[k], mesh).forEach((part) => group.add(place(part, look, mesh))));
+      return later(group, (o) => (within = o));
     }).catch(() => {});
-    json.file("arboles.bin").then((bytes) => {
+    const { n, some, lo, size } = json.trees;
+    file("dots", "arboles.bin", { n, drawn: phone ? some : n }).then(({ dots, parts }) => {
       if (closed) return;
-      const { n, some, lo, size } = json.trees,
-        out = new Uint8Array(n * 8),
-        g = new THREE.BufferGeometry();
-      MeshoptDecoder.decodeVertexBuffer(out, n, 8, new Uint8Array(bytes));
-      const q = new THREE.InterleavedBuffer(new Uint16Array(out.buffer), 4);
-      g.setAttribute("position", new THREE.InterleavedBufferAttribute(q, 3, 0, true));
-      g.setAttribute("seed", new THREE.InterleavedBufferAttribute(q, 1, 3));
-      g.setDrawRange(0, phone ? some : n);
-      trees = new THREE.Points(g, grove({ sun, time, unit: U.unit, share: phone ? 1.6 : 1 }));
-      trees.position.set(...lo);
-      trees.scale.setScalar(size);
-      trees.frustumCulled = false;
-      trees.visible = false;
-      root.add(trees);
+      const q = new THREE.InterleavedBuffer(new Uint16Array(dots), 4),
+        o = cloud(new THREE.InterleavedBufferAttribute(q, 3, 0, true), new THREE.InterleavedBufferAttribute(q, 1, 3), parts, grove({ sun, time, unit: U.unit, share: phone ? 1.6 : 1 }), [4 / size, 0]);
+      o.position.set(...lo);
+      o.scale.setScalar(size);
+      return later(o, (o) => (trees = o));
     }).catch(() => {});
-    import("./walk-plants.js").then(({ garden, courtyard }) => {
+    Promise.all([
+      import("./walk-plants.js"),
+      ask("plants", { garden: { ...json.garden, phone, dots: phone ? 0.5 : 1 }, courtyard: { ...json.patio, dots: phone ? 0.42 : 1 } }),
+    ]).then(async ([{ planted }, grown]) => {
       if (closed) return;
-      const { group, cloud, crop } = garden({ ...json.garden, ground: () => json.garden.z, phone, sun, time, dots: phone ? 0.5 : 1 });
-      bed = group;
-      const dots = grove({ sun, time, unit: U.unit, share: phone ? 1 : 0.7 });
-      haze = new THREE.Points(cloud, dots);
-      field = new THREE.Points(crop, dots);
-      haze.frustumCulled = field.frustumCulled = false;
-      bed.visible = haze.visible = field.visible = false;
-      root.add(bed, haze, field);
-      const own = rooms.find((room) => room.id === "claustro"),
-        grown = { from: { value: own.from }, front: { value: 0 } };
-      patio = new THREE.Points(courtyard({ ...json.patio, dots: phone ? 0.42 : 1 }), grove({ sun, time, unit: U.unit, share: phone ? 0.75 : 0.45, room: grown }));
-      patio.frustumCulled = patio.visible = false;
-      patio.onBeforeRender = () => (grown.front.value = own.front);
-      root.add(patio);
+      const dots = grove({ sun, time, unit: U.unit, share: phone ? 1 : 0.7 }),
+        { plants, cloud: far, crop } = grown.garden,
+        own = rooms.find((room) => room.id === "claustro"),
+        there = { from: { value: own.from }, front: { value: 0 } },
+        yard = cloud(grown.courtyard.position, grown.courtyard.seed, grown.courtyard.parts, grove({ sun, time, unit: U.unit, share: phone ? 0.75 : 0.45, room: there }), [4, 0]);
+      for (const o of yard.children) o.onBeforeRender = () => (there.front.value = own.front);
+      await later(cloud(crop.position, crop.seed, crop.parts, dots, [4, 0]), (o) => (field = o));
+      await later(cloud(far.position, far.seed, far.parts, dots, [4, 0]), (o) => (haze = o));
+      await later(yard, (o) => (patio = o));
+      await later(planted(plants, { sun, time }), (o) => (bed = o));
     }).catch(() => {});
   }
 
   /* The floor: every place where one can stand, with its height and its room. */
   let floor = null;
-  json.file("suelo.bin").then((bytes) => {
+  file("floor", "suelo.bin", { n: json.floor.n }).then(({ cells, wide, deep, ...rest }) => {
     const { n, x, y, d } = json.floor,
-      out = new Uint8Array(n * 8);
-    MeshoptDecoder.decodeVertexBuffer(out, n, 8, new Uint8Array(bytes));
-    const q = new Uint16Array(out.buffer);
-    let wide = 0,
-      deep = 0;
-    for (let k = 0; k < n; k++) (wide = Math.max(wide, q[k * 4] + 1)), (deep = Math.max(deep, q[k * 4 + 1] + 1));
-    const starts = new Int32Array(wide * deep + 1).fill(-1),
-      height = new Float32Array(n);
-    for (let k = n - 1; k >= 0; k--) (starts[q[k * 4] * deep + q[k * 4 + 1]] = k), (height[k] = q[k * 4 + 2] / 1000 - 20);
+      q = new Uint16Array(cells),
+      starts = new Int32Array(rest.starts),
+      height = new Float32Array(rest.height);
     const column = (i, j) => (i < 0 || j < 0 || i >= wide || j >= deep ? -1 : starts[i * deep + j]);
     /** The cell at (i, j) nearest to a height, or -1. */
     const cell = (i, j, z, step = 0.4) => {
@@ -771,15 +900,23 @@ export async function enter(base) {
       },
     };
   }).catch(() => leave());
-  json.file("sombra.bin").then((bytes) => {
+  file("meshes", "sombra.bin", { meshes: json.shade.meshes }).then((files) => {
     if (closed) return;
-    const hidden = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
-    for (const mesh of json.shade.meshes) {
-      const o = place(shape(bytes, mesh), hidden, mesh);
-      o.castShadow = true;
-      root.add(o);
-    }
-    renderer.shadowMap.needsUpdate = true;
+    const hidden = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }),
+      casts = json.shade.meshes.flatMap((mesh, k) =>
+        shape(files[k], mesh).map((part) => {
+          const o = place(part, hidden, mesh);
+          o.castShadow = true;
+          root.add(o);
+          return o;
+        }),
+      );
+    // The sun stands still and so does the building: its shadows are cast once, and what casts them is not drawn again.
+    return chore(() => {
+      renderer.shadowMap.needsUpdate = true;
+      rehearse(casts);
+      for (const o of casts) root.remove(o), o.geometry.dispose();
+    });
   }).catch(() => {}); // without it, the sun simply casts no shadows
 
   /* How it is read. */
@@ -833,16 +970,21 @@ export async function enter(base) {
   });
   /** The cloud comes in two: the first is already all of it, thinner. */
   function rise(k) {
-    json.file(`nube${k + 1}.bin`).then((bytes) => {
+    return file("dots", `nube${k + 1}.bin`, { n: json.cloud.n[k], drawn: json.cloud.n[k] }).then(async ({ dots: bytes, parts }) => {
       if (closed) return;
       const n = json.cloud.n[k],
-        out = new Uint8Array(n * 8);
-      MeshoptDecoder.decodeVertexBuffer(out, n, 8, new Uint8Array(bytes));
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("q", new THREE.BufferAttribute(new Uint16Array(out.buffer), 4, true));
-      g.setDrawRange(0, n);
-      const points = new THREE.Points(g, mistLook);
-      points.frustumCulled = false;
+        dots = new Uint16Array(bytes);
+      const g = new THREE.BufferGeometry(),
+        { lo, size } = json.cloud,
+        points = new THREE.Group();
+      g.setAttribute("q", new THREE.BufferAttribute(dots, 4, true));
+      // What rises from them goes up to some twenty metres.
+      const spread = (v, j) => v * size + lo[j];
+      for (const part of bunches(g, parts.map((p) => ({ ...p, lo: p.lo.map(spread), hi: p.hi.map(spread) })), [3, 24])) {
+        const { center } = part.boundingSphere;
+        center.set(center.x, center.z, -center.y);
+        points.add(new THREE.Points(part, mistLook));
+      }
       mist.add(points);
       mistLook.uniforms.share.value = k ? 1 : 1.35;
       if (!k) {
@@ -850,7 +992,7 @@ export async function enter(base) {
         const many = phone ? 260 : 520,
           foot = new Float32Array(many * 3),
           seed = new Float32Array(many),
-          q = new Uint16Array(out.buffer);
+          q = dots;
         for (let i = 0; i < many; i++) {
           const from = Math.floor(((i + 0.5) * n) / many) * 4;
           for (let j = 0; j < 3; j++) foot[i * 3 + j] = json.cloud.lo[j] + (q[from + j] / 65535) * json.cloud.size;
@@ -862,11 +1004,13 @@ export async function enter(base) {
         quad.setAttribute("foot", new THREE.InstancedBufferAttribute(foot, 3));
         quad.setAttribute("seed", new THREE.InstancedBufferAttribute(seed, 1));
         quad.instanceCount = many;
+        quad.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
         const glints = new THREE.Mesh(quad, glintLook);
         glints.frustumCulled = false;
         mist.add(glints);
+        await Promise.all([ready(mist, mist, veil), ready(paper, paper, null)]);
       }
-    }).catch(() => {});
+    });
   }
   let more = !phone; // the second half of the cloud, if this machine is up to it
   const screen = new THREE.Mesh(
@@ -924,7 +1068,7 @@ export async function enter(base) {
 
   /* Who walks. */
   const START = json.floor.start;
-  const me = { fly: 0, land: 0, born: 0, room: -1, x: START[0], y: START[1], z: START[2], yaw: START[3], tilt: 0, vx: 0, vy: 0, spin: 0, dolly: 0, far: 0, ex: rooms.find((r) => r.id === "sur").ex, l: 0, day: 0, open: 0, time: 0, hurry: false };
+  const me = { fly: 0, land: 0, born: 0, seen: 0, room: -1, x: START[0], y: START[1], z: START[2], yaw: START[3], tilt: 0, vx: 0, vy: 0, spin: 0, dolly: 0, far: 0, ex: rooms.find((r) => r.id === "sur").ex, l: 0, day: 0, open: 0, time: 0, hurry: false };
   const keys = new Set();
   let held = null,
     push = null, // the stick under the thumb: [aside, forwards]
@@ -940,17 +1084,22 @@ export async function enter(base) {
     quality = 1,
     lens = 55,
     slow = 0,
-    fine = 0;
+    fine = 0,
+    empty = false, // nothing solid has been drawn
+    gauged = 0, // what a picture of the first room takes, in thousandths of a second
+    begun = false; // the points are there
 
   function resize() {
     const w = wrap.clientWidth || innerWidth,
       h = wrap.clientHeight || innerHeight;
     const budget = (phone ? 0.75e6 : 1.5e6) * quality;
+    slow = 0;
     const ratio = Math.min(devicePixelRatio, Math.sqrt(budget / (w * h)));
     renderer.setPixelRatio(ratio);
     renderer.setSize(w, h, false);
     const s = renderer.getDrawingBufferSize(new THREE.Vector2());
     target.setSize(s.x, s.y);
+    empty = false;
     veil.setSize(s.x, s.y);
     U.unit.value = (s.y / 720) * 1.25;
     U.grid.value.copy(s);
@@ -974,7 +1123,9 @@ export async function enter(base) {
       room.front = k === i ? 0.4 : Math.min(room.front, room.whole);
     }
     load(i);
-    for (const k of rooms[i].next) load(k);
+    wanted.clear();
+    for (const k of rooms[i].next) if (!rooms[k].asked) wanted.add(k);
+    onwards();
     name_(rooms[i].name || "Espacios", rooms[i].id);
   }
   /** To another place without walking there: what was here comes undone, one crosses the points and it is read on arrival. */
@@ -1071,7 +1222,8 @@ export async function enter(base) {
   function advance(dt) {
     me.time += dt;
     me.open += ((leaving ? 0 : 1) - me.open) * (1 - Math.exp(-(leaving ? 4 : 1.1) * dt));
-    if (mist.children.length) me.born = Math.min(1, me.born + dt / 2.2);
+    if (me.born < 1) me.born = Math.min(1, me.born + dt / 2.2);
+    else me.seen += dt;
     const start = landing ? rooms[landing.room] : rooms.find((r) => r.id === "sur");
     if (aloft) {
       // Up, turning to the side one saw it from first; there it stays until one goes somewhere.
@@ -1080,9 +1232,11 @@ export async function enter(base) {
       me.fly = Math.max(0, me.fly - dt / (DESCENT * 0.55));
       if (me.fly < 0.9) me.room = -1;
     } else if (me.fly < 1) {
-      // It comes down by itself, once it has been seen whole; a press makes haste.
-      if (me.born > (me.hurry ? 0.3 : 0.92)) me.fly += (dt / DESCENT) * (me.hurry ? 2.2 : 1);
-      if (!start.group || !floor) me.fly = Math.min(me.fly, 0.8); // the ground waits until it is there
+      // It stays up there until it has been seen whole and there is somewhere to
+      // arrive; then it comes down by itself. From then on, a press makes haste.
+      const there = start.group && floor && gauged;
+      if (landing || (there && me.seen > (me.hurry ? 0.4 : LOOKED))) me.fly += (dt / DESCENT) * (me.hurry ? 2.2 : 1);
+      if (!there) me.fly = Math.min(me.fly, 0.8);
       if (me.fly > 0.84 && me.room < 0) (me.ground = me.z), into(rooms.indexOf(start));
       if (landing) {
         const { from, to, yaw, start: low } = landing,
@@ -1218,7 +1372,6 @@ export async function enter(base) {
     for (const room of order) {
       const on = room.front > 0 && !!room.group && slot < SLOTS;
       if (room.group) {
-        if (on && !room.seen) renderer.shadowMap.needsUpdate = room.seen = true;
         room.group.visible = on;
       }
       if (!on) continue;
@@ -1230,6 +1383,7 @@ export async function enter(base) {
       }
       slot++;
     }
+    const slots = slot;
     for (; slot < SLOTS; slot++) U.front.value[slot] = 0;
     home.value.set(...(rooms[me.room]?.id === "apiario" ? [75, 47, 100, 63] : [1, 0, 0, 0]));
     indoors.value = rooms[me.room]?.open ? 0 : 1;
@@ -1252,9 +1406,12 @@ export async function enter(base) {
     U.me.value.copy(camera.position);
     U.me.value.y -= 1.2;
     U.along.value.set(+(rooms[me.room]?.axis === "x"), 0, +(rooms[me.room]?.axis !== "x"));
-    for (const room of rooms) if (room.lit && room.group.visible) look(room);
-    renderer.setRenderTarget(target);
-    renderer.render(scene, camera);
+    // Where nothing is solid there is nothing to draw but the points.
+    if (slots || !empty) {
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+    }
+    empty = !slots;
     renderer.setRenderTarget(veil);
     renderer.render(mist, camera);
     renderer.setRenderTarget(null);
@@ -1264,20 +1421,85 @@ export async function enter(base) {
     if (closed) return;
     frame = requestAnimationFrame(tick);
     const dt = Math.min((now - (last || now - 16)) / 1000, 0.05);
-    // If it does not keep up, fewer points rather than fewer frames.
-    slow = lerp(slow, now - last > 30 && now - last < 400 ? 1 : 0, 0.03);
-    if (slow > 0.6 && quality > 0.3) {
-      if (mist.children.length > 2) mist.children.at(-1).visible = false;
-      quality *= 0.72;
+    // How sharp it is was settled from the air. Only if it cannot keep up at all, for a
+    // good while, does it give a little: first the finer points, then the pixels.
+    slow = lerp(slow, now - last > 42 && now - last < 400 ? 1 : 0, 0.01);
+    if (slow > 0.75 && me.fly === 1 && quality > 0.3) {
+      const finer = mist.children[2];
+      if (finer?.visible) finer.visible = false;
+      else (quality = Math.max(0.3, quality * 0.8)), resize();
       slow = 0;
-      resize();
     }
-    if (more && me.fly === 1 && (fine += slow < 0.05 ? dt : -dt) > 5) (more = false), rise(1);
+    meter?.(now - last);
+    if (more && me.fly === 1 && (fine += slow < 0.05 ? dt : -dt) > 5) (more = false), rise(1).catch(() => {});
     last = now;
-    advance(dt);
-    draw();
-    if (leaving && me.open < 0.03) finish();
+    chores.shift()?.();
+    if (begun) advance(dt), draw();
+    if (leaving && (me.open < 0.03 || !begun)) finish();
   }
+
+  /** Only with ?debug: how it is going, to read it on the machine itself. */
+  let meter = null;
+  if (new URLSearchParams(location.search).has("debug")) {
+    const box = document.createElement("output"),
+      times = [];
+    box.className = "walk-meter";
+    wrap.append(box);
+    const info = renderer.getContext().getExtension("WEBGL_debug_renderer_info"),
+      card = info ? renderer.getContext().getParameter(info.UNMASKED_RENDERER_WEBGL) : "";
+    let told = 0,
+      worst = 0;
+    meter = (ms) => {
+      if (!(ms > 0 && ms < 1e4)) return;
+      times.push(ms);
+      worst = Math.max(worst, ms);
+      if ((told += ms) < 500) return;
+      told = 0;
+      const lately = times.splice(0),
+        mean = lately.reduce((a, b) => a + b) / lately.length,
+        s = renderer.getDrawingBufferSize(new THREE.Vector2());
+      box.textContent = [
+        `${Math.round(1000 / mean)} fps · peor ${Math.round(Math.max(...lately))} ms · peor de todos ${Math.round(worst)} ms`,
+        `${s.x}×${s.y} · nitidez ${Math.round(quality * 100)} % · prueba ${Math.round(gauged)} ms`,
+        `${rooms[me.room]?.id ?? "aire"} · ${rooms.filter((r) => r.group).length} salas · ${chores.length} en cola`,
+        card,
+      ].join("\n");
+    };
+  }
+  /**
+   * How sharp the pictures can be on this machine: draws the first room as it will be
+   * seen, while one is still in the air, and waits for it. Settled once, and kept.
+   */
+  function gauge() {
+    const gl = renderer.getContext(),
+      pixel = new Uint8Array(4),
+      room = rooms.find((r) => r.id === "sur"),
+      front = room.front;
+    let best = Infinity;
+    const look = () => {
+      if (closed || me.fly > 0) return;
+      const kept = { ...me };
+      Object.assign(me, { fly: 1, open: 1, born: 1, x: START[0], y: START[1], z: START[2], ground: START[2], yaw: START[3], room: rooms.indexOf(room) });
+      room.front = room.whole;
+      const from = performance.now();
+      draw();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      best = Math.min(best, performance.now() - from);
+      room.front = front;
+      Object.assign(me, { ground: undefined }, kept);
+      draw(); // what is seen is still the view from the air
+    };
+    const decide = () => {
+      gauged = best;
+      const to = clamp(14 / best, 0.4, 1); // a sixtieth of a second, with some to spare
+      if (to < 0.95) (quality = to), resize();
+    };
+    // The first one warms up; a slow machine is not asked too often. Before any other chore.
+    chores.unshift(look, look, () => best < 60 && look(), decide);
+  }
+
+  /** An impatient press comes down sooner, but never before there has been something to see. */
+  const hasten = () => void (me.hurry ||= me.born === 1);
 
   /* Hands. */
   const listen = new AbortController(),
@@ -1286,7 +1508,7 @@ export async function enter(base) {
     if (list.contains(event.target)) return; // it scrolls
     event.preventDefault();
     const by = event.deltaMode ? event.deltaY * 32 : event.deltaY;
-    if (me.fly < 1) return void (me.hurry = true);
+    if (me.fly < 1) return hasten();
     route = null;
     me.dolly = clamp(me.dolly - clamp(by, -120, 120) * 0.02, -5, 5);
     me.spin += clamp(event.deltaX, -60, 60) * 0.006;
@@ -1317,6 +1539,7 @@ export async function enter(base) {
     item.append(b);
     list.append(item);
   }
+  list.insertAdjacentHTML("beforeend", '<li class="walk-exit"><button type="button" value="salir">Salir</button></li>');
   function unfold(open) {
     if (list.hidden !== open) return;
     list.hidden = !open;
@@ -1331,7 +1554,8 @@ export async function enter(base) {
   on(list, "click", (event) => {
     const id = event.target.closest("button")?.value;
     unfold(false);
-    if (id === "aire") soar();
+    if (id === "salir") leave();
+    else if (id === "aire") soar();
     else if (id) travel(...rooms.find((room) => room.id === id).arrive);
   });
 
@@ -1339,7 +1563,7 @@ export async function enter(base) {
   on(canvas, "pointerdown", (event) => {
     if (!list.hidden) return unfold(false);
     canvas.focus({ preventScroll: true });
-    if (!still()) return void (me.hurry = true);
+    if (!still()) return hasten();
     const touch = event.pointerType !== "mouse",
       box = canvas.getBoundingClientRect(),
       x = event.clientX - box.left,
@@ -1421,7 +1645,7 @@ export async function enter(base) {
     if (!/^(Arrow(Up|Down|Left|Right)|Shift|[wasdqe])$/.test(key) || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
     if (aloft) return down();
-    if (me.fly < 1) me.hurry = true;
+    if (me.fly < 1) hasten();
     keys.add(key);
   }, { capture: true });
   on(window, "keyup", (event) => keys.delete(event.key.length === 1 ? event.key.toLowerCase() : event.key));
@@ -1451,7 +1675,8 @@ export async function enter(base) {
     closed = true;
     cancelAnimationFrame(frame);
     listen.abort();
-    for (const room of rooms) room.cube?.dispose(), room.glow?.dispose();
+    for (const room of rooms) for (const t of room.images ?? []) t.dispose();
+    for (const o of masters) o.geometry.dispose(), o.material.dispose();
     scene.traverse((o) => {
       o.geometry?.dispose();
       o.material?.dispose?.();
@@ -1478,16 +1703,23 @@ export async function enter(base) {
     }, 600);
   }
 
-  rise(0);
-  load(rooms.findIndex((r) => r.id === "sur"));
   const behind = [...document.body.children].filter((other) => !other.inert);
   for (const other of behind) other.inert = true;
   document.body.append(wrap);
   document.documentElement.classList.add("is-walking");
   resize();
   canvas.focus({ preventScroll: true });
-  setTimeout(() => wrap.classList.add("is-in"), 60);
+  // First the points it is seen in from the air, and nothing is counted until they are there; then the ground.
+  rise(0)
+    .catch(() => {})
+    .then(() => {
+      if (closed) return;
+      begun = true;
+      last = 0;
+      wrap.classList.add("is-in");
+      load(rooms.findIndex((r) => r.id === "sur"));
+    });
   frame = requestAnimationFrame(tick);
-  if (new URLSearchParams(location.search).has("debug")) window.__walk = { mist, me, rooms, into, step, advance, draw, load, leave, U, renderer, camera, canvas, resize, keys, ring, travel, soar, unfold, get aloft() { return aloft; }, get garden() { return bed && trees; }, get flight() { return flight; }, get floor() { return floor; }, get route() { return route; }, goto: (way) => (route = way) };
+  if (new URLSearchParams(location.search).has("debug")) window.__walk = { THREE, scene, root, sky, lamp, daylight, indoors, mist, me, rooms, into, step, advance, draw, load, leave, U, renderer, camera, canvas, resize, keys, ring, travel, soar, unfold, get aloft() { return aloft; }, get garden() { return bed && trees; }, get flight() { return flight; }, get floor() { return floor; }, get gauged() { return gauged; }, get route() { return route; }, goto: (way) => (route = way) };
   return left;
 }

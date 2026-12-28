@@ -67,12 +67,7 @@ function sprout() {
       });
     },
     done() {
-      const g = new THREE.InstancedBufferGeometry();
-      g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
-      g.setAttribute("normal", new THREE.Float32BufferAttribute(n, 3));
-      g.setAttribute("what", new THREE.Float32BufferAttribute(k, 3));
-      g.setIndex(index);
-      return g;
+      return { position: new Float32Array(p), normal: new Float32Array(n), what: new Float32Array(k), index: new Uint16Array(index) };
     },
   };
 }
@@ -173,13 +168,10 @@ function tree(r, leaves) {
 }
 
 /**
- * `beds`: where it grows, [x0, y0, x1, y1]; `ground`: its height; `keep`: what must stay clear, [x, y, reach].
- * `field`: the bushes outside, [x, y, z, reach]. Gives back the plants, the same plants as
- * points for when one looks from afar, and the bushes, which are always points.
+ * The plants of `garden`, ready to be drawn.
  */
-export function garden({ beds, field, ground, keep, side, phone, sun, time, dots }) {
-  const r = dice(7),
-    group = new THREE.Group(),
+export function planted(plants, { sun, time }) {
+  const group = new THREE.Group(),
     look = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       uniforms: { time, sun: { value: sun } },
@@ -231,6 +223,30 @@ export function garden({ beds, field, ground, keep, side, phone, sun, time, dots
           gl_FragColor = vec4(c * light * 2.3, 1.);
         }`,
     });
+  for (const { position, normal, what, index, where, how } of plants) {
+    const g = new THREE.InstancedBufferGeometry();
+    for (const [name, data, size] of [["position", position, 3], ["normal", normal, 3], ["what", what, 3]]) g.setAttribute(name, new THREE.BufferAttribute(data, size));
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+    g.setAttribute("where", new THREE.InstancedBufferAttribute(where, 4));
+    g.setAttribute("how", new THREE.InstancedBufferAttribute(how, 4));
+    g.instanceCount = where.length / 4;
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
+    const mesh = new THREE.Mesh(g, look);
+    mesh.frustumCulled = false;
+    group.add(mesh);
+  }
+  return group;
+}
+
+/**
+ * `beds`: where it grows, [x0, y0, x1, y1]; `z`: its height; `keep`: what must stay clear, [x, y, reach].
+ * `field`: the bushes outside, [x, y, z, reach]. Gives back the plants, the same plants as
+ * points for when one looks from afar, and the bushes, which are always points: all of
+ * it plain numbers, so that they can be grown aside.
+ */
+export function garden({ beds, field, z: ground, keep, side, phone, dots }) {
+  const r = dice(7),
+    group = [];
   const free = (x, y, reach) => keep.every(([a, b, q]) => Math.hypot(x - a, y - b) > q + reach);
   const points = [], seeds = [];
   const wood = (v) => v * 2 + 1;
@@ -242,7 +258,7 @@ export function garden({ beds, field, ground, keep, side, phone, sun, time, dots
         where = new Float32Array(mine.length * 4),
         how = new Float32Array(mine.length * 4);
       mine.forEach((q, j) => {
-        where.set([q.x, q.y, ground(q.x, q.y) - 0.03, q.turn], j * 4);
+        where.set([q.x, q.y, ground - 0.03, q.turn], j * 4);
         how.set([q.wide, q.tall, 0, q.lean ?? 0], j * 4);
         for (let e = 0; e < q.dots * dots; e++) {
           const v = Math.floor(r() * (s.p.length / 3)), c = Math.cos(q.turn), d = Math.sin(q.turn), x = s.p[v * 3] * q.wide, y = s.p[v * 3 + 1] * q.wide, z = s.p[v * 3 + 2] * q.tall;
@@ -250,12 +266,7 @@ export function garden({ beds, field, ground, keep, side, phone, sun, time, dots
           seeds.push(s.k[v * 3] === 1 ? wood(Math.floor(r() * 30000)) : Math.floor(r() * 30000) * 2);
         }
       });
-      g.setAttribute("where", new THREE.InstancedBufferAttribute(where, 4));
-      g.setAttribute("how", new THREE.InstancedBufferAttribute(how, 4));
-      g.instanceCount = mine.length;
-      const mesh = new THREE.Mesh(g, look);
-      mesh.frustumCulled = false;
-      group.add(mesh);
+      group.push({ ...g, where, how });
     });
   }
   const few = phone ? 0.42 : 1,
@@ -304,13 +315,8 @@ export function garden({ beds, field, ground, keep, side, phone, sun, time, dots
       sown.push(Math.floor(r() * 30000) * 2 + (bark ? 1 : 0));
     }
   }
-  const cloud = (p, s) => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
-    g.setAttribute("seed", new THREE.Float32BufferAttribute(s, 1));
-    return g;
-  };
-  return { group, cloud: cloud(points, seeds), crop: cloud(crop, sown) };
+  const cloud = (p, s) => ({ position: new Float32Array(p), seed: new Float32Array(s) });
+  return { plants: group, cloud: cloud(points, seeds), crop: cloud(crop, sown) };
 }
 
 /**
@@ -394,8 +400,5 @@ export function courtyard({ x, y, d, wide, deep, free, z, edge, dots }) {
       seeds.push(Math.floor(r() * 29000) * 2);
     }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
-  g.setAttribute("seed", new THREE.Float32BufferAttribute(seeds, 1));
-  return g;
+  return { position: new Float32Array(p), seed: new Float32Array(seeds) };
 }

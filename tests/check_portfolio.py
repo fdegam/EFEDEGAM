@@ -234,11 +234,13 @@ class PortfolioChecks(unittest.TestCase):
         self.page.wait_for_function('window.__bottle', timeout=60000)
         expect(self.page.locator('.stage-walk')).to_be_visible()
         expect(self.page.locator('.stage-near')).to_be_hidden()
+        # It takes shape once: its picture is not seen before.
+        expect(self.page.locator('.stage-box img')).to_be_hidden()
         # Once it has gathered, pressing the bottle goes in: no need to come close first.
         box = self.page.locator('.bottle').bounding_box()
         self.page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] * 0.3)
         expect(self.page.get_by_role('dialog', name='Paseo por el monasterio')).to_be_visible(timeout=60000)
-        self.page.wait_for_function("__walk.floor && __walk.rooms.find(r => r.id === 'sur').group", timeout=90000)
+        self.page.wait_for_function("__walk.floor && __walk.gauged && __walk.rooms.find(r => r.id === 'sur').group", timeout=90000)
         expect(self.page.locator('main')).to_have_js_property('inert', True)
         # Every room was modelled again and brings its light; the garden of the cloister is planted.
         self.assertEqual(self.page.evaluate("__walk.rooms.filter(r => !r.light).map(r => r.id)"), [])
@@ -263,7 +265,7 @@ class PortfolioChecks(unittest.TestCase):
         name.click()
         expect(name).to_have_attribute('aria-expanded', 'true')
         self.assertEqual(rooms.get_by_role('button').all_inner_texts(), ['Desde arriba', 'Portada', 'Claustro', 'Sala capitular',
-            'Escalera', 'Laboratorio', 'Oficinas', 'Mirador', 'Bodega', 'Barricas', 'Iglesia', 'Apiario'])
+            'Escalera', 'Laboratorio', 'Oficinas', 'Mirador', 'Bodega', 'Barricas', 'Iglesia', 'Apiario', 'Salir'])
         self.page.keyboard.press('Escape')
         expect(rooms).to_be_hidden()
         expect(self.page.locator('.walk')).to_have_count(1)
@@ -282,12 +284,12 @@ class PortfolioChecks(unittest.TestCase):
         # The laboratory sits on its chairs, which are one and the same.
         self.page.wait_for_function("__walk.rooms.find(r => r.id === 'primera').group.children.some(o => o.isInstancedMesh && o.count > 4)", timeout=60000)
         self.assertGreater(self.page.evaluate('__walk.me.z'), 4.5)
-        # The room modelled again piece by piece brings its light in an image, and looks at itself once for what shines.
+        # The room modelled again piece by piece brings its light in an image, and in another what shines reflects.
         name.click()
         rooms.get_by_role('button', name='Bodega').click()
         self.page.wait_for_function("__walk.rooms.find(r => r.id === 'bodega').group", timeout=60000)
         self.assertEqual(walk([], 4)['room'], 'bodega')
-        self.assertTrue(self.page.evaluate("() => { const { rooms, draw } = __walk, room = rooms.find(r => r.id === 'bodega'); draw(); return !!room.cube && !room.lit && room.glow.image.width === 2048; }"))
+        self.assertTrue(self.page.evaluate("() => { const { rooms, draw } = __walk, room = rooms.find(r => r.id === 'bodega'); draw(); return room.lit.light.value.image.width === 2048 && room.lit.mirror.value.image.length === 6; }"))
         # Up to the view one arrived from, where the list still opens; and down into the place one chooses.
         name.click()
         rooms.get_by_role('button', name='Desde arriba').click()
@@ -303,6 +305,13 @@ class PortfolioChecks(unittest.TestCase):
         self.page.evaluate("for (let i = 0; i < 200; i++) __walk.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))")
         walk([], 2)
         expect(self.page.locator('.walk')).to_have_count(1)
+        name.click()
+        rooms.get_by_role('button', name='Salir').click()
+        expect(self.page.locator('.walk')).to_have_count(0, timeout=60000)
+        self.page.wait_for_function('__bottle.state.dive === 0', timeout=60000)
+        # In again, and out with Escape.
+        self.page.locator('.bottle').press('Enter')
+        expect(self.page.locator('.walk')).to_have_count(1, timeout=60000)
         self.page.keyboard.press('Escape')
         expect(self.page.locator('.walk')).to_have_count(0, timeout=60000)
         self.page.wait_for_function('__bottle.state.dive === 0', timeout=60000)
