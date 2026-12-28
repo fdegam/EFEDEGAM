@@ -208,6 +208,8 @@ export async function raise(figure) {
     phase = 0,
     upright = false,
     lift = 0, // on a phone, the bottle makes room for the panels
+    above = 0, // and everywhere, for what is said over it: how much of the height that takes
+    clear = 0, // the same, little by little
     frame = 0,
     last = 0;
   const level = new THREE.Vector3(),
@@ -229,11 +231,21 @@ export async function raise(figure) {
     const half = ((upright ? 12.6 : 8.5) * camera.aspect) / 2;
     if (upright) ring.layout({ height: 4.1, y: BOTTOM - 0.55 - 2.05, back: 0, radius: 9, half, behind: false });
     else ring.layout({ height: 6.5, y: 0.05, back: -4.2, radius: 12, half: half * 1.15, behind: true });
+    heed();
     invalidate();
   }
-  /** How much height is seen, and where its middle is. */
+  /** What is said over the bottle takes its lines, and some air below them. */
+  function heed() {
+    const said = figure.querySelector(".stage-walk"),
+      box = figure.querySelector(".stage-box").getBoundingClientRect();
+    above = said.hidden || !box.height ? 0 : Math.min(0.4, (said.getBoundingClientRect().bottom - box.top + 14) / box.height);
+  }
+  /** How much height is seen, and where its middle is: the foot stays, and the top backs away if the cap would touch what is said. */
   function view() {
-    return upright ? { whole: 9.1 + 4.1 * lift, middle: 0.3 - 2.25 * lift } : { whole: 9.1, middle: 0.3 };
+    const room = upright ? lift : 0,
+      foot = -4.25 - 4.3 * room,
+      whole = Math.max(9.1 + 4.1 * room, (TOP - foot) / (1 - clear));
+    return { whole, middle: foot + whole / 2 };
   }
   function invalidate() {
     if (!frame && visible && !away && !document.hidden && !document.querySelector("dialog[open]")) frame = requestAnimationFrame(draw);
@@ -322,7 +334,8 @@ export async function raise(figure) {
       moving = ring.advance(dt, goal.near);
     const room = ring.out < 0 ? 0 : 1;
     lift += (room - lift) * (reduced.matches ? 1 : 1 - Math.exp(-3 * dt));
-    if (Math.abs(room - lift) > 0.002) moving = true;
+    clear += (above - clear) * (reduced.matches ? 1 : 1 - Math.exp(-3 * dt));
+    if (Math.abs(room - lift) + Math.abs(above - clear) > 0.002) moving = true;
     if (reduced.matches) {
       if (!held) state.yaw = settling ? goal.yaw : state.yaw;
       Object.assign(state, { pitch: held ? state.pitch : FRONT, near: goal.near, focus: goal.focus * goal.near });
@@ -561,6 +574,7 @@ export async function raise(figure) {
         if (!ok) return;
         walk = figure.dataset.walk;
         invite(true);
+        heed();
         invalidate();
       },
       () => {},
@@ -582,6 +596,6 @@ export async function raise(figure) {
   ).observe(canvas);
   if (new URLSearchParams(location.search).has("debug")) {
     const show = (values) => (Object.assign(state, values), (goal.near = state.near), (goal.focus = state.focus || LABEL.y), place());
-    window.__bottle = { enter, under, state, goal, speed, show, step, advance, place, approach, canvas, ring, camera, mead: mead.value };
+    window.__bottle = { enter, under, state, goal, speed, show, step, advance, place, approach, canvas, ring, camera, mead: mead.value, cap: () => canvas.getBoundingClientRect().top + ((1 - new THREE.Vector3(0, TOP, 0).project(camera).y) / 2) * canvas.clientHeight };
   }
 }

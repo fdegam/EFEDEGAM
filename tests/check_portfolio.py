@@ -217,6 +217,19 @@ class PortfolioChecks(unittest.TestCase):
         self.page.keyboard.press('Enter')
         expect(viewer).to_be_visible()
 
+    @unittest.skipUnless((ROOT / 'assets/projects/de-piedra-y-miel/paseo/paseo.json').is_file(), 'Without its model nothing is said over the bottle')
+    def test_bottle_leaves_its_line_readable(self):
+        for width, height in [(360, 640), (390, 760), (740, 360), (1280, 800)]:
+            with self.subTest(width=width, height=height):
+                self.new_context(viewport={'width': width, 'height': height}, reduced_motion='no-preference')
+                self.page.goto(f'{self.url}/portfolio/de-piedra-y-miel/?debug', wait_until='domcontentloaded')
+                self.page.wait_for_function('window.__bottle', timeout=60000)
+                said = self.page.locator('.stage-walk')
+                expect(said).to_be_visible(timeout=30000)
+                # With the panels out, and the clock by hand: the frames here are slow.
+                self.page.evaluate('() => { __bottle.ring.comeOut(); for (let t = 0; t < 6; t += 0.05) __bottle.step(0.05); }')
+                self.assertGreater(self.page.evaluate('__bottle.cap()'), said.evaluate('e => e.getBoundingClientRect().bottom') + 6)
+
     def test_opening_without_3d_keeps_its_pictures(self):
         self.page.add_init_script("HTMLCanvasElement.prototype.getContext = () => null")
         self.page.goto(f'{self.url}/portfolio/de-piedra-y-miel/', wait_until='domcontentloaded')
